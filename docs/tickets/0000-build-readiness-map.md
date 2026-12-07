@@ -33,7 +33,7 @@ Every open decision about the KLE micro-webapp resolved (or consciously parked),
 
 ## Not yet specified
 
-- Nothing. The frontier is empty except [Fictional test-document set](0007-fictional-test-documents.md), which is assigned to Bjark (he supplies the texts); it does not block the build.
+- Nothing left to decide — the three post-build additions below are specified and ready to build. The open frontier: [Fictional test-document set](0007-fictional-test-documents.md) (assigned to Bjark), plus the feedback-session additions [Hierarchy-tree depth hues](0009-hierarchy-tree-depth-hues.md) and [Ingestion-gate indeterminate loading bar](0010-ingestion-gate-indeterminate-bar.md), both startable immediately, and [Ingestion determinate progress bar](0011-ingestion-determinate-progress-bar.md), blocked by 0010.
 
 ## Map status
 
@@ -42,6 +42,8 @@ Every open decision about the KLE micro-webapp resolved (or consciously parked),
 - WP1–WP5 built, committed on `main`: compose stack, ingestion pipeline, six-endpoint API (hybrid RRF, off/ollama/openai modes), Vue frontend per the approved wireframe, 150 offline tests.
 - Live verification done: ingestion of 2,401 emner (24 udgåede) against the real KLE API, all six endpoints exercised on the real index, `POST /api/suggest` returns 17.21.01 Befordring af folkeskoleelever as the #1 hit for a school-bus complaint.
 - Remaining, not blocking: [Fictional test-document set](0007-fictional-test-documents.md) (Bjark supplies texts — add expected-KLE notes and demo with them); a deliberate code-review pass was NOT run before this session closed — tests + live checks cover integration, but a review session is a sensible next step before delivery prep.
+
+**Post-build additions (user feedback, 2026-12-07):** three tickets opened from live demo feedback — tree depth hues (0009), indeterminate ingestion bar (0010), determinate progress bar (0011, blocked by 0010). Also settled the same session: search/suggest presentation order now follows the measured vector distance, and both expansion flows scroll into view where the user pressed.
 
 ## Out of scope
 
