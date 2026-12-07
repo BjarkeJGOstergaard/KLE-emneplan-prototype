@@ -1,28 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Hand-written minimal handlingsfacetter fixture (field names from
-  documents/kle-xml-findings.md). Three facets in two categories; A26 and Ø34 are
-  referenced from the emneplan fixture via EmneOgHandlingsfacetStikord/EmneNr,
-  A27 is unreferenced (69 facets, 57 actually referenced).
+  Hand-written minimal handlingsfacetter fixture. Element names match the
+  LIVE document (verified 2026-12-07): the fuld document prefixes every field
+  with Handlingsfacet/HandlingsfacetKategori — there are no bare Nr/Titel
+  elements. Three facets in two categories; A26 and Ø34 are referenced from
+  the emneplan fixture via EmneOgHandlingsfacetStikord/EmneNr, A27 is
+  unreferenced (69 facets exist, 57 actually referenced).
 -->
 <KLE-Handlingsfacetter
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="KLE-REST-Handlingsfacetter-fuld-version-1-3.xsd">
    <UdgivelsesDato>2026-11-01</UdgivelsesDato>
    <HandlingsfacetKategori>
-      <Nr>A</Nr>
-      <Titel>Administration</Titel>
+      <HandlingsfacetKategoriNr>A</HandlingsfacetKategoriNr>
+      <HandlingsfacetKategoriTitel>Administration</HandlingsfacetKategoriTitel>
       <Handlingsfacet>
-         <Nr>A26</Nr>
-         <Titel>Procedurer mv.</Titel>
-         <Vejledning>
+         <HandlingsfacetNr>A26</HandlingsfacetNr>
+         <HandlingsfacetTitel>Procedurer mv.</HandlingsfacetTitel>
+         <HandlingsfacetVejledning>
             <VejledningTekst>
                <p>Facetter om procedurer.</p>
             </VejledningTekst>
-         </Vejledning>
-         <Stikord>
+         </HandlingsfacetVejledning>
+         <HandlingsfacetStikord>
             <Tekst>procedure</Tekst>
-         </Stikord>
+         </HandlingsfacetStikord>
          <EmneOgHandlingsfacetStikord>
             <Orden>1</Orden>
             <Tekst>bestilling af ruter</Tekst>
@@ -31,17 +33,17 @@
          <UUID>aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa</UUID>
       </Handlingsfacet>
       <Handlingsfacet>
-         <Nr>A27</Nr>
-         <Titel>Ansættelse</Titel>
+         <HandlingsfacetNr>A27</HandlingsfacetNr>
+         <HandlingsfacetTitel>Ansættelse</HandlingsfacetTitel>
          <UUID>bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb</UUID>
       </Handlingsfacet>
    </HandlingsfacetKategori>
    <HandlingsfacetKategori>
-      <Nr>Ø</Nr>
-      <Titel>Økonomi</Titel>
+      <HandlingsfacetKategoriNr>Ø</HandlingsfacetKategoriNr>
+      <HandlingsfacetKategoriTitel>Økonomi</HandlingsfacetKategoriTitel>
       <Handlingsfacet>
-         <Nr>Ø34</Nr>
-         <Titel>Budget og regnskab</Titel>
+         <HandlingsfacetNr>Ø34</HandlingsfacetNr>
+         <HandlingsfacetTitel>Budget og regnskab</HandlingsfacetTitel>
          <EmneOgHandlingsfacetStikord>
             <Orden>1</Orden>
             <Tekst>budget</Tekst>

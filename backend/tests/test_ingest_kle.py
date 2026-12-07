@@ -252,8 +252,8 @@ def test_facet_resolution_falls_back_to_facet_side_mirror():
         gruppe_titel="Befordring af elever",
     )
     index = parse_handlingsfacetter(
-        b"""<KLE-Handlingsfacetter><HandlingsfacetKategori><Nr>A</Nr><Titel>Admin</Titel>
-        <Handlingsfacet><Nr>A99</Nr><Titel>Testfacet</Titel>
+        b"""<KLE-Handlingsfacetter><HandlingsfacetKategori><HandlingsfacetKategoriNr>A</HandlingsfacetKategoriNr><HandlingsfacetKategoriTitel>Admin</HandlingsfacetKategoriTitel>
+        <Handlingsfacet><HandlingsfacetNr>A99</HandlingsfacetNr><HandlingsfacetTitel>Testfacet</HandlingsfacetTitel>
         <EmneOgHandlingsfacetStikord><EmneNr>17.21.99</EmneNr></EmneOgHandlingsfacetStikord>
         </Handlingsfacet></HandlingsfacetKategori></KLE-Handlingsfacetter>"""
     )

@@ -168,7 +168,9 @@ def fetch_xml(
     import httpx
 
     log(f"[ingest] fetch: GET {url}")
-    response = httpx.get(url, timeout=timeout, headers={"Accept": "application/xml"})
+    # Content negotiation: the server serves text/xml; an Accept of ONLY
+    # "application/xml" is answered with 406 Not Acceptable (verified).
+    response = httpx.get(url, timeout=timeout, headers={"Accept": "text/xml, application/xml"})
     response.raise_for_status()
     data = response.content
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -318,24 +320,28 @@ def parse_emneplan(xml: bytes | str) -> tuple[list[Emne], str | None]:
 def parse_handlingsfacetter(xml: bytes | str) -> FacetIndex:
     """Parse the handlingsfacetter document into a :class:`FacetIndex`.
 
-    Shape: ``KLE-Handlingsfacetter`` -> ``HandlingsfacetKategori`` (Nr, Titel)
-    -> ``Handlingsfacet`` (Nr, Titel, … , ``EmneOgHandlingsfacetStikord`` whose
-    ``EmneNr`` mirrors the emne-side reference).
+    Shape (verified against the live document): ``KLE-Handlingsfacetter`` ->
+    ``HandlingsfacetKategori`` (``HandlingsfacetKategoriNr``/``-Titel``) ->
+    ``Handlingsfacet`` (``HandlingsfacetNr``/``HandlingsfacetTitel``, … ,
+    ``EmneOgHandlingsfacetStikord`` whose ``EmneNr`` mirrors the emne-side
+    reference). NOTE: the fuld document prefixes every field with
+    ``Handlingsfacet``/``HandlingsfacetKategori`` — there are no bare ``Nr``/
+    ``Titel`` elements.
     """
     root = ET.fromstring(xml)
     index = FacetIndex()
 
     for kategori in root.findall("HandlingsfacetKategori"):
-        kategori_nr = element_text(kategori, "Nr")
-        kategori_titel = element_text(kategori, "Titel")
+        kategori_nr = element_text(kategori, "HandlingsfacetKategoriNr")
+        kategori_titel = element_text(kategori, "HandlingsfacetKategoriTitel")
         if kategori_nr and kategori_titel:
             index.kategorier[kategori_nr] = kategori_titel
 
         for facet_element in kategori.findall("Handlingsfacet"):
-            facet_nr = element_text(facet_element, "Nr")
+            facet_nr = element_text(facet_element, "HandlingsfacetNr")
             if not facet_nr:
                 continue
-            facet_titel = element_text(facet_element, "Titel")
+            facet_titel = element_text(facet_element, "HandlingsfacetTitel")
             if facet_titel:
                 index.titles[facet_nr] = facet_titel
             facet = Handlingsfacet(nr=facet_nr, titel=facet_titel)
