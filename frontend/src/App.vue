@@ -10,6 +10,11 @@ import BrowseView from './views/BrowseView.vue'
 // ingestion gate that decides whether input may be used at all.
 
 const INGESTION_POLL_MS = 4000
+// After POST /api/reindex returns, the worker thread still has to record the new
+// status, so the first health read can report the previous (failed) state. Poll a
+// few times to let the same ingestion gate take over instead of the error notice.
+const REINDEX_GRACE_MS = 750
+const REINDEX_GRACE_ATTEMPTS = 8
 
 const tab = ref('forslag')
 
@@ -41,6 +46,12 @@ const inputDisabled = computed(() => isIngesting.value)
 
 let pollTimer = null
 
+function delay(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
 function stopPolling() {
   if (pollTimer) {
     clearTimeout(pollTimer)
@@ -69,6 +80,12 @@ async function triggerReindex() {
   try {
     await reindex()
     await loadHealth()
+    // Bounded grace polling: stops as soon as health reports pending/running (the
+    // gate then continues polling on its own).
+    for (let attempt = 0; attempt < REINDEX_GRACE_ATTEMPTS && !isIngesting.value; attempt += 1) {
+      await delay(REINDEX_GRACE_MS)
+      await loadHealth()
+    }
   } catch (err) {
     reindexError.value = describeError(err, 'Emneplanen kunne ikke genindlæses.')
   } finally {
@@ -124,9 +141,31 @@ onBeforeUnmount(stopPolling)
       <span class="note">{{ activeModeNote }}</span>
     </div>
 
-    <p v-if="isIngesting" class="notice">
-      Emneplanen indlæses — første opstart kan tage flere minutter.
-    </p>
+    <!-- Ingestion gate. One block covers both cases where ingestion runs (cold
+         start and Genindlæs emneplan), because /api/health reports the same
+         pending/running status for both. The layout is fixed: heading, copy, bar,
+         hint. Ticket 0011 only needs to replace the bar's indeterminate fill with
+         a determinate width. -->
+    <section v-if="isIngesting" class="notice notice-loading" role="status" aria-live="polite">
+      <p class="notice-title">Emneplanen indlæses</p>
+      <p>
+        Siden kører og arbejder på emneplanen, så forslag og søgning kan bruges. Ved første
+        opstart hentes og indekseres hele planen, og det kan tage op til cirka en halv time;
+        en genindlæsning plejer at gå hurtigere.
+      </p>
+      <div
+        class="progress"
+        role="progressbar"
+        aria-label="Indlæsning af emneplanen"
+        aria-valuetext="Indlæser — varigheden kendes ikke"
+      >
+        <span class="progress-fill"></span>
+      </div>
+      <p>
+        Der findes endnu ingen procentvis fremdrift, så bjælken viser kun, at der arbejdes.
+        Siden tjekker selv tilstanden, og feltet nedenfor åbner af sig selv, når planen er klar.
+      </p>
+    </section>
 
     <div v-else-if="ingestionFailed" class="notice notice-error">
       <p>Emneplanen kunne ikke indlæses, så forslag og søgning virker ikke endnu.</p>

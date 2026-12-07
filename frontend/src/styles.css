@@ -161,6 +161,64 @@ button {
   word-break: break-word;
 }
 
+/* ---------- Ingestion gate: indeterminate progress bar (ticket 0010) ----------
+   The backend exposes no ingestion counter yet, so the bar cannot honestly show a
+   percentage. Approach: a fixed-width band (25% of the track) sweeps left to right
+   and wraps — `translateX(-100%)` puts it fully off the left edge, `translateX(400%)`
+   moves it 400% of its own width = 100% of the track, so it exits right exactly as
+   the next pass enters left. One linear, looping CSS keyframe on a single element:
+   no libraries, no JS timer, and it reads as "work in progress" without implying a
+   known end point. The gate layout (heading, copy, bar, hint) is settled here, so
+   ticket 0011 only has to give `.progress-fill` a determinate width instead of the
+   sweep animation — nothing around it needs to move. */
+.notice-loading .notice-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.notice-loading .progress {
+  position: relative;
+  height: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--fill-2);
+  overflow: hidden;
+}
+
+.notice-loading .progress-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 25%;
+  background: var(--ink);
+  animation: ingestion-sweep 1.9s linear infinite;
+}
+
+@keyframes ingestion-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+
+/* Reduced motion: keep the sense of activity with a static striped band instead of
+   a moving one. Stripes, not a solid fill, so it cannot be misread as 100%. */
+@media (prefers-reduced-motion: reduce) {
+  .notice-loading .progress-fill {
+    width: 100%;
+    transform: none;
+    animation: none;
+    background: repeating-linear-gradient(
+      115deg,
+      var(--ink) 0 10px,
+      var(--line-strong) 10px 20px
+    );
+  }
+}
+
 .muted-text {
   font-size: 13px;
   color: var(--muted);
