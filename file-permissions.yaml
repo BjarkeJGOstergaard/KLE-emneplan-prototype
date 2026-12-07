@@ -1,0 +1,19 @@
+# File permissions for Learning.
+#
+# The agent may ONLY open files inside this project root (`.`).
+# so the agent can never accidentally work in that archived project.
+#
+# Permitted domains (add nothing else here):
+#   - .        (this project root)
+#   - .pi      (pi tooling)
+#   - .agents/skills (coding-agent skills)
+
+domains:
+  - path: .
+    permissions: [read, write, edit, find, grep, ls]
+
+  - path: C:/Users/Bjark/.pi
+    permissions: [read, write, edit, find, grep, ls]
+
+  - path: C:/Users/Bjark/.agents/skills
+    permissions: [read, write, edit, find, grep, ls]

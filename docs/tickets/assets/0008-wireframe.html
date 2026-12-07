@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wireframe — Forslag og Gennemse (KLE)</title>
+<style>
+  :root{--ink:#1a1a1a;--muted:#5f5f5f;--line:#b8b8b8;--line-strong:#6e6e6e;--fill:#f3f3f3;--fill-2:#e7e7e7;--paper:#fdfdfd;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.5;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  h1,h2,h3,h4,p{margin:0}
+  button{font:inherit;color:inherit}
+  [hidden]{display:none !important}
+
+  /* ---------- Ramme ---------- */
+  .wrap{max-width:1240px;margin:0 auto;padding:0 20px 48px}
+  .intro{border-bottom:2px dashed var(--line-strong);background:#fff;padding:12px 20px;text-align:center;font-weight:600}
+  .intro span{font-weight:400;color:var(--muted)}
+  .topbar{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;
+    padding:16px 0 0;border-bottom:2px solid var(--ink)}
+  .brand{display:flex;align-items:baseline;gap:10px;padding-bottom:12px}
+  .brand strong{font-size:19px;letter-spacing:.02em}
+  .brand .tag{font-size:11px;text-transform:uppercase;letter-spacing:.12em;
+    border:1px solid var(--line-strong);padding:1px 6px;color:var(--muted)}
+  .brand .sub{font-size:13px;color:var(--muted)}
+  .tabs{display:flex;gap:6px}
+  .tab{border:1px solid var(--line-strong);border-bottom:none;background:var(--fill);padding:9px 22px;
+    cursor:pointer;font-size:15px;border-radius:4px 4px 0 0;position:relative;top:2px}
+  .tab:hover{background:var(--fill-2)}
+  .tab.is-active{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+  .view{padding-top:22px}
+
+  /* ---------- Fælles bokse ---------- */
+  .panel{border:1px solid var(--line);background:#fff;padding:14px 16px}
+  .panel-label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:8px}
+  .notice{border:1px dashed var(--line-strong);background:var(--fill);padding:8px 12px;
+    font-size:13px;color:var(--muted);margin-bottom:18px}
+  .kle{font-family:var(--mono);font-size:13px;font-weight:600;border:1px solid var(--line-strong);
+    padding:1px 7px;white-space:nowrap;background:var(--fill)}
+  .chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;
+    font-size:12px;background:#fff;color:var(--ink)}
+  .chip-facet{border-style:dashed;border-color:var(--line-strong);background:var(--fill)}
+  .chip-label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-right:2px}
+  .chips-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+  .footer-note{margin-top:22px;padding-top:12px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted)}
+
+  /* ---------- Forslag: tilstand + input ---------- */
+  .mode-strip{
+    display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+    border:1px solid var(--line);
+    background:var(--fill);
+    padding:10px 12px;
+    margin-bottom:18px;
+    font-size:13px;
+  }
+  .mode-strip .label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}
+  .badge{
+    border:1px solid var(--ink);
+    background:#fff;
+    padding:2px 10px;
+    font-weight:600;
+    font-size:12.5px;
+  }
+  .badge-soft{border-style:dashed;border-color:var(--line-strong);color:var(--muted);font-weight:400}
+  .mode-strip .note{color:var(--muted);font-size:12px}
+  .input-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-bottom:22px}
+  .field-label{display:block;font-weight:600;margin-bottom:8px}
+  textarea{
+    width:100%;
+    border:1px solid var(--line-strong);
+    background:#fff;
+    padding:10px 12px;
+    font-family:var(--mono);
+    font-size:12.5px;
+    line-height:1.55;
+    resize:vertical;
+    color:var(--ink);
+  }
+  textarea:focus,.upload:focus-visible,input[type=search]:focus{outline:2px solid var(--ink);outline-offset:1px}
+  .upload{
+    margin-top:10px;
+    border:2px dashed var(--line-strong);
+    background:var(--fill);
+    padding:14px;
+    text-align:center;
+    font-size:13.5px;
+    cursor:pointer;
+  }
+  .upload span{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+  .file-chip{
+    display:flex;align-items:center;gap:8px;
+    border:1px solid var(--line-strong);
+    background:#fff;
+    padding:6px 10px;
+    margin-top:10px;
+    font-size:13px;
+  }
+  .file-icon{
+    font-family:var(--mono);font-size:10px;font-weight:600;
+    border:1px solid var(--line-strong);padding:1px 4px;background:var(--fill);
+  }
+  .file-chip .size{color:var(--muted);font-size:12px}
+  .file-chip .spacer{flex:1}
+  .file-chip button{
+    border:1px solid var(--line);background:#fff;padding:1px 8px;font-size:12px;cursor:pointer;
+  }
+  .primary-row{display:flex;align-items:center;gap:12px;margin-top:14px}
+  .btn-primary{
+    border:1px solid var(--ink);background:var(--ink);color:#fff;
+    padding:8px 18px;font-weight:600;cursor:pointer;
+  }
+  .primary-row .hint{font-size:12px;color:var(--muted)}
+  .case-card{border-left:3px solid var(--line-strong)}
+  .case-card dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:13px}
+  .case-card dt{color:var(--muted);white-space:nowrap}
+  .case-card dd{margin:0}
+
+  /* ---------- Forslag: kolonner og kort ---------- */
+  .columns{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  .mode-col{border:1px solid var(--line);border-top:3px solid var(--ink);background:#fff;padding:14px 14px 6px}
+  .mode-col h2{font-size:15.5px;margin-bottom:4px}
+  .mode-col h2 .badge{margin-right:6px;font-size:11.5px;padding:1px 7px;vertical-align:1px}
+  .mode-sub{font-size:12.5px;color:var(--muted);margin-bottom:14px}
+  .card{border:1px solid var(--line);background:#fff;padding:12px 14px;margin-bottom:14px}
+  .card-head{display:flex;align-items:flex-start;gap:10px}
+  .card-head h3{font-size:15px;line-height:1.35}
+  .card-head .rank{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .card-sub{font-size:12px;color:var(--muted);margin-top:3px}
+  .relevans{margin-top:12px}
+  .relevans-label{display:flex;justify-content:space-between;font-size:11px;text-transform:uppercase;
+    letter-spacing:.08em;color:var(--muted);margin-bottom:4px}
+  .bar-track{height:13px;border:1px solid var(--line-strong);background:repeating-linear-gradient(90deg,#f0f0f0 0 9px,#e2e2e2 9px 10px)}
+  .bar-fill{height:100%;background:#8c8c8c}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .toggle{border:1px solid var(--line-strong);background:var(--fill);padding:4px 11px;font-size:12.5px;cursor:pointer}
+  .toggle:hover{background:var(--fill-2)}
+  .toggle[aria-expanded=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .static-note{border-left:2px solid var(--line-strong);background:var(--fill);padding:7px 10px;
+    margin-top:12px;font-size:12.5px;color:var(--muted)}
+  .section{border-top:1px dashed var(--line);margin-top:12px;padding-top:10px}
+  .section h4{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:6px}
+  .section > p{font-size:13px}
+  .chunk{border:1px solid var(--line);background:#fbfbfb;padding:9px 11px;margin-top:8px}
+  .chunk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chunk-niveau{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+  .chunk-path{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.45}
+  .chunk-snippet{font-size:12.5px;border-left:2px solid var(--line);padding-left:9px;margin-top:6px;color:#333}
+
+  /* ---------- Gennemse ---------- */
+  .search-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+  .search-row .field{flex:1;min-width:240px}
+  .search-row label{display:block;font-weight:600;margin-bottom:6px}
+  .search-row input[type=search]{width:100%;border:1px solid var(--line-strong);padding:9px 12px;font-size:15px;background:#fff}
+  .results{display:grid;gap:8px;margin-bottom:22px}
+  .result{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);background:#fff;
+    padding:10px 12px;text-align:left;cursor:pointer;width:100%}
+  .result:hover{background:var(--fill)}
+  .result .title{font-weight:600;font-size:14px}
+  .result .path{font-size:12px;color:var(--muted);margin-top:2px}
+  .result .open{margin-left:auto;font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);white-space:nowrap}
+  .browse-grid{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start}
+  .tree{padding:12px 12px 14px}
+  .tree details{margin:2px 0}
+  .tree summary{cursor:pointer;padding:3px 4px;font-size:13.5px;list-style-position:inside}
+  .tree summary:hover{background:var(--fill)}
+  .tree summary .kle{font-size:12px;margin-right:6px;padding:0 5px}
+  .tree ul{list-style:none;margin:2px 0 6px;padding-left:14px;border-left:1px dashed var(--line)}
+  .tree li{margin:1px 0}
+  .emne-btn{display:flex;align-items:center;gap:7px;width:100%;text-align:left;border:1px solid transparent;
+    background:none;padding:4px 6px;font-size:13px;cursor:pointer}
+  .emne-btn:hover{background:var(--fill);border-color:var(--line)}
+  .emne-btn.is-selected{background:var(--fill-2);border-color:var(--line-strong);font-weight:600}
+  .emne-btn .kle{font-size:11px;padding:0 4px}
+  .emne-btn.udgaet{color:#9a9a9a}
+  .emne-btn.udgaet .emne-title{text-decoration:line-through}
+  .badge-status{font-size:10px;text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--line-strong);
+    padding:0 5px;color:var(--muted)}
+  .detail{padding:16px 18px}
+  .detail-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .detail-head h3{font-size:17px}
+  .status{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--line-strong);
+    padding:1px 7px;color:var(--muted)}
+  .status-udgaaet{background:var(--fill-2);border-style:dashed}
+  .detail-path{font-size:12.5px;color:var(--muted);margin-top:6px}
+  .detail-section{border-top:1px dashed var(--line);margin-top:14px;padding-top:10px}
+  .detail-section h4{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:6px}
+  .detail-section p{font-size:13.5px}
+  .retskilde{margin:0;padding-left:18px;font-size:13.5px}
+  .retskilde li{margin:2px 0}
+
+  @media (max-width:980px){.input-grid,.columns,.browse-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="intro">
+  Wireframe-prototype — ikke færdigt design. Reager på flow og indhold, ikke farver.
+  <span> · Mock-data, ingen backend.</span>
+</div>
+
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <strong>KLE-opslag</strong>
+      <span class="tag">Wireframe</span>
+      <span class="sub">Kommunernes fælles journalplan</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Visninger">
+      <button class="tab is-active" id="tab-forslag" role="tab" aria-selected="true" aria-controls="view-forslag" data-view="forslag">Forslag</button>
+      <button class="tab" id="tab-gennemse" role="tab" aria-selected="false" aria-controls="view-gennemse" data-view="gennemse">Gennemse</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ================= FORSLAG ================= -->
+    <section class="view" id="view-forslag" role="tabpanel" aria-labelledby="tab-forslag">
+
+      <div class="mode-strip">
+        <span class="label">Aktiv AI-tilstand</span>
+        <span class="badge">Tilstand: AI-slået-fra (retrieval only)</span>
+        <span class="badge">Tilstand: Lokal AI (Ollama)</span>
+        <span class="badge badge-soft">Tredje tilstand: Cloud (OpenAI-kompatibel API)</span>
+        <span class="note">Begge tilstande vises side om side her — i den rigtige app vælges én ad gangen.</span>
+      </div>
+
+      <div class="input-grid">
+        <div class="panel">
+          <label class="field-label" for="doc-input">Indsæt teksten fra dit dokument her</label>
+          <textarea id="doc-input" rows="10">Til forvaltningen
+
+Jeg vil hermed klage over kommunens afgørelse om befordring af min søn, som går i 4. klasse på [skole].
+
+Vi har fået afslag på skolebus, selvom skolevejen er over 3 km og uden fortov. Vi havde befordring sidste år, men ordningen blev ændret i august.
+
+Jeg mener ikke, at afgørelsen lever op til reglerne om befordring, og jeg beder om, at sagen bliver genoptaget. Jeg kan selv køre ham, men det er ikke holdbart i længden.
+
+Med venlig hilsen
+[forælder]</textarea>
+
+          <div class="upload" role="button" tabindex="0">
+            … eller upload en .txt-/PDF-fil
+            <span>Træk filen hertil eller klik for at vælge</span>
+          </div>
+
+          <div class="file-chip">
+            <span class="file-icon">TXT</span>
+            <span>klage_befordring.txt</span>
+            <span class="size">12,4 kB</span>
+            <span class="spacer"></span>
+            <button type="button" title="Mock — fjerner ikke rigtigt">Fjern</button>
+          </div>
+
+          <div class="primary-row">
+            <button class="btn-primary" type="button">Find KLE-forslag</button>
+            <span class="hint">Mock — forslagene nedenfor er statiske.</span>
+          </div>
+        </div>
+
+        <aside class="panel case-card">
+          <p class="panel-label">Om mock-sagen</p>
+          <dl>
+            <dt>Dokument</dt><dd>Klage over afslag på skolebus</dd>
+            <dt>Forventet område</dt><dd>17.21 Befordring af elever</dd>
+            <dt>Kilde</dt><dd>Fiktivt testdokument (ticket 0007)</dd>
+            <dt>Tekstlængde</dt><dd>Ca. 640 tegn</dd>
+          </dl>
+          <p class="static-note" style="margin-top:14px">
+            Denne boks er kun wireframe-støtte til at læse casen. Den er ikke en del af det endelige design.
+          </p>
+        </aside>
+      </div>
+
+      <div class="columns">
+        <section class="mode-col" aria-label="Tilstand: AI-slået-fra">
+          <h2><span class="badge">AI-slået-fra</span>Tilstand: AI-slået-fra (retrieval only)</h2>
+          <p class="mode-sub">Rene søgeresultater. Ingen begrundelse, ingen LLM. Bredere relevans-bar = kortere vektorafstand.</p>
+          <div id="suggestions-off"></div>
+        </section>
+
+        <section class="mode-col" aria-label="Tilstand: Lokal AI">
+          <h2><span class="badge">Lokal AI</span>Tilstand: Lokal AI (Ollama)</h2>
+          <p class="mode-sub">LLM vælger blandt de hentede kandidater og skriver en begrundelse. Relevans er stadig vektorafstand. Bredere relevans-bar = kortere vektorafstand.</p>
+          <div id="suggestions-ai"></div>
+        </section>
+      </div>
+
+      <p class="footer-note">Alle forslag er vejledende. Relevans er altid vektorafstand fra søgningen — aldrig en AI-vurdering.</p>
+    </section>
+
+    <!-- ================= GENNEMSE ================= -->
+    <section class="view" id="view-gennemse" role="tabpanel" aria-labelledby="tab-gennemse" hidden>
+
+      <div class="search-row">
+        <div class="field">
+          <label for="search-input">Søg i emneplanen…</label>
+          <input id="search-input" type="search" value="befordring" autocomplete="off">
+        </div>
+        <button class="btn-primary" type="button">Søg</button>
+      </div>
+      <p class="notice">Deterministisk søgning (mock): 2 træf på “befordring”. Ingen AI involveret.</p>
+
+      <div class="results" aria-label="Søgeresultater">
+        <button class="result" type="button" data-emne="17.21.01">
+          <span class="kle">17.21.01</span>
+          <span>
+            <span class="title">Befordring af elever i almen undervisning</span>
+            <span class="path">17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.01 …</span>
+          </span>
+          <span class="open">Åbn detaljer</span>
+        </button>
+        <button class="result" type="button" data-emne="17.21.02">
+          <span class="kle">17.21.02</span>
+          <span>
+            <span class="title">Befordring af elever i specialundervisning</span>
+            <span class="path">17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.02 …</span>
+          </span>
+          <span class="open">Åbn detaljer</span>
+        </button>
+      </div>
+
+      <div class="browse-grid">
+        <nav class="panel tree" aria-label="Emneplan: Hovedgruppe, Gruppe og Emne">
+          <p class="panel-label">Emneplan</p>
+
+          <details open>
+            <summary><span class="kle">17</span>Folkeskoleundervisning</summary>
+            <details open>
+              <summary><span class="kle">17.21</span>Befordring af elever</summary>
+              <ul>
+                <li>
+                  <button class="emne-btn is-selected" type="button" data-emne="17.21.01">
+                    <span class="kle">17.21.01</span><span class="emne-title">Befordring af elever i almen undervisning</span>
+                  </button>
+                </li>
+                <li>
+                  <button class="emne-btn" type="button" data-emne="17.21.02">
+                    <span class="kle">17.21.02</span><span class="emne-title">Befordring af elever i specialundervisning</span>
+                  </button>
+                </li>
+                <li>
+                  <button class="emne-btn udgaet" type="button" data-emne="17.21.03">
+                    <span class="kle">17.21.03</span><span class="emne-title">Tilskud til forældrekørt befordring</span>
+                    <span class="badge-status">Udgået</span>
+                  </button>
+                </li>
+              </ul>
+            </details>
+            <details>
+              <summary><span class="kle">17.22</span>Klagesager og tilsyn</summary>
+              <ul>
+                <li>
+                  <button class="emne-btn" type="button" data-emne="17.22.01">
+                    <span class="kle">17.22.01</span><span class="emne-title">Klager over folkeskolen</span>
+                  </button>
+                </li>
+              </ul>
+            </details>
+          </details>
+
+          <details>
+            <summary><span class="kle">23</span>Byggeri, bolig og miljø</summary>
+            <details>
+              <summary><span class="kle">23.05</span>Byggetilladelser</summary>
+              <ul>
+                <li>
+                  <button class="emne-btn" type="button" data-emne="23.05.01">
+                    <span class="kle">23.05.01</span><span class="emne-title">Ansøgning om byggetilladelse</span>
+                  </button>
+                </li>
+              </ul>
+            </details>
+          </details>
+        </nav>
+
+        <div class="panel detail" id="emne-detail" aria-live="polite"></div>
+      </div>
+
+      <p class="footer-note">Alle forslag er vejledende. Relevans er altid vektorafstand fra søgningen — aldrig en AI-vurdering.</p>
+    </section>
+  </main>
+</div>
+
+<script>
+  /* ---------------- Mock-data ---------------- */
+  const SUGGESTIONS = [
+    {
+      kle: "17.21.01",
+      titel: "Befordring af elever i almen undervisning",
+      niveau: "Emne",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever",
+      relevans: 92,
+      begrundelse: "Dokumentet er en klage over kommunens afgørelse om skolebus til en elev i 4. klasse i almen undervisning. Klagen nævner skolevej, bustransport og en tidligere befordringsordning, som alle hører under emnet Befordring af elever i almen undervisning. Sagen bør journaliseres her, og klagen behandles som en sag om befordring.",
+      chunks: [
+        {
+          kle: "17.21.01",
+          niveau: "Emne",
+          sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.01 Befordring af elever i almen undervisning",
+          tekst: "Emnet omfatter sager om tildeling, ændring og fratagelse af befordring til elever i almen undervisning, herunder klager over kommunens afgørelse om skolebus og sager om den anviste skolevej.",
+          facetter: ["A26 Procedurer mv.", "A52 Klager"],
+          stikord: ["bustransport", "skolevej", "tildeling af skolebus"]
+        },
+        {
+          kle: "17.21",
+          niveau: "Gruppe",
+          sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever",
+          tekst: "Befordring af elever omfatter befordring til og fra skole samt befordring i forbindelse med skoleudflugter, praktik og fritidsaktiviteter i skoleregi.",
+          facetter: ["A26 Procedurer mv."],
+          stikord: ["befordringsordning", "skolebus"]
+        }
+      ]
+    },
+    {
+      kle: "17.21.02",
+      titel: "Befordring af elever i specialundervisning",
+      niveau: "Emne",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever",
+      relevans: 70,
+      begrundelse: "Dokumentet nævner, at eleven har behov for særlig støtte, men klagen drejer sig om den almindelige skolebusordning. Emnet er kun det rigtige, hvis eleven er visiteret til specialundervisning — det fremgår ikke tydeligt af teksten.",
+      chunks: [
+        {
+          kle: "17.21.02",
+          niveau: "Emne",
+          sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.02 Befordring af elever i specialundervisning",
+          tekst: "Emnet omfatter befordring af elever, der er visiteret til specialundervisning, herunder befordring med specialkøretøj og ledsagelse under kørslen.",
+          facetter: ["A26 Procedurer mv."],
+          stikord: ["specialundervisning", "visitation", "specialkørsel"]
+        }
+      ]
+    },
+    {
+      kle: "17.21.03",
+      titel: "Tilskud til forældrekørt befordring",
+      niveau: "Emne",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever",
+      relevans: 48,
+      begrundelse: "Klagen nævner, at forælderen selv kan køre barnet, men dokumentet er en klage — ikke en ansøgning om tilskud. Emnet er derfor en svagere kandidat.",
+      chunks: [
+        {
+          kle: "17.21.03",
+          niveau: "Emne",
+          sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.03 Tilskud til forældrekørt befordring",
+          tekst: "Der kan ydes tilskud til forældrekørt befordring, når eleven ikke kan benytte den anviste befordring, og forælderen selv afholder udgiften.",
+          facetter: ["A26 Procedurer mv."],
+          stikord: ["forældrekørsel", "tilskud", "kørsel"]
+        }
+      ]
+    },
+    {
+      kle: "17.22.01",
+      titel: "Klager over folkeskolen",
+      niveau: "Emne",
+      sti: "17 Folkeskoleundervisning → 17.22 Klagesager og tilsyn",
+      relevans: 31,
+      begrundelse: "Dokumentet er en klage, og klagesager kan journaliseres under klageemnet. Klagen har dog et klart befordringstema, så emnet er kun relevant som sekundær journalisering.",
+      chunks: [
+        {
+          kle: "17.22.01",
+          niveau: "Emne",
+          sti: "17 Folkeskoleundervisning → 17.22 Klagesager og tilsyn → 17.22.01 Klager over folkeskolen",
+          tekst: "Klager over kommunens afgørelser efter folkeskoleloven behandles som klagesag og journaliseres på klageemnet med henvisning til den afgørelse, der klages over.",
+          facetter: ["A52 Klager"],
+          stikord: ["klage", "afgørelse", "folkeskoleloven"]
+        }
+      ]
+    }
+  ];
+
+  const EMNER = {
+    "17.21.01": {
+      kle: "17.21.01",
+      titel: "Befordring af elever i almen undervisning",
+      status: "Aktiv",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.01 Befordring af elever i almen undervisning",
+      vejledning: "Emnet dækker sager om befordring af elever i almen undervisning, herunder tildeling af skolebus, ændring af befordringsordning og klager over kommunens afgørelse om befordring. Sager om befordring i forbindelse med skoleudflugter og praktik hører også under emnet.",
+      stikord: ["bustransport", "skolevej", "tildeling af skolebus", "befordringsordning"],
+      facetter: ["A26 Procedurer mv.", "A52 Klager"],
+      retskilder: ["Folkeskoleloven § 33", "Bekendtgørelse om befordring af elever i folkeskolen § 2"]
+    },
+    "17.21.02": {
+      kle: "17.21.02",
+      titel: "Befordring af elever i specialundervisning",
+      status: "Aktiv",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.02 Befordring af elever i specialundervisning",
+      vejledning: "Emnet dækker sager om befordring af elever, der er visiteret til specialundervisning, herunder befordring med specialkøretøj, ledsagelse og ændringer i den visiterede ordning.",
+      stikord: ["specialundervisning", "visitation", "specialkørsel"],
+      facetter: ["A26 Procedurer mv."],
+      retskilder: ["Folkeskoleloven § 33", "Folkeskoleloven § 37"]
+    },
+    "17.21.03": {
+      kle: "17.21.03",
+      titel: "Tilskud til forældrekørt befordring",
+      status: "Udgået",
+      sti: "17 Folkeskoleundervisning → 17.21 Befordring af elever → 17.21.03 Tilskud til forældrekørt befordring",
+      vejledning: "Emnet er udgået pr. 1. januar 2024 og anvendes ikke længere. Sager om tilskud til forældrekørt befordring journaliseres nu under 17.21.01 Befordring af elever i almen undervisning.",
+      skjul: "Emnet er udgået og må ikke bruges til nye sager. Det vises kun, så historiske sager stadig kan findes.",
+      stikord: ["forældrekørsel", "tilskud", "kørsel"],
+      facetter: ["A26 Procedurer mv."],
+      retskilder: ["Folkeskoleloven § 33 (historisk)"]
+    },
+    "17.22.01": {
+      kle: "17.22.01",
+      titel: "Klager over folkeskolen",
+      status: "Aktiv",
+      sti: "17 Folkeskoleundervisning → 17.22 Klagesager og tilsyn → 17.22.01 Klager over folkeskolen",
+      vejledning: "Emnet dækker klager over kommunens afgørelser efter folkeskoleloven, herunder sagsbehandling af klagen og videresendelse til klageinstansen.",
+      stikord: ["klage", "afgørelse", "folkeskoleloven"],
+      facetter: ["A52 Klager"],
+      retskilder: ["Folkeskoleloven § 52", "Forvaltningsloven § 24"]
+    },
+    "23.05.01": {
+      kle: "23.05.01",
+      titel: "Ansøgning om byggetilladelse",
+      status: "Aktiv",
+      sti: "23 Byggeri, bolig og miljø → 23.05 Byggetilladelser → 23.05.01 Ansøgning om byggetilladelse",
+      vejledning: "Emnet dækker ansøgninger om byggetilladelse samt kommunens behandling af sagen, herunder høring af naboer og eventuel dispensation.",
+      stikord: ["byggetilladelse", "ansøgning", "nydispensation"],
+      facetter: ["A26 Procedurer mv."],
+      retskilder: ["Byggeloven § 16"]
+    }
+  };
+
+  /* ---------------- Rendering af forslag ---------------- */
+  function chunkHTML(c) {
+    return '<div class="chunk">' +
+      '<div class="chunk-head"><span class="kle">' + c.kle + '</span>' +
+      '<span class="chunk-niveau">' + c.niveau + '</span></div>' +
+      '<p class="chunk-path">' + c.sti + '</p>' +
+      '<p class="chunk-snippet">“' + c.tekst + '”</p>' +
+      '<div class="chips-row"><span class="chip-label">Handlingsfacet</span>' +
+        c.facetter.map(function (f) { return '<span class="chip chip-facet">' + f + '</span>'; }).join('') +
+      '</div>' +
+      '<div class="chips-row"><span class="chip-label">Stikord</span>' +
+        c.stikord.map(function (k) { return '<span class="chip">' + k + '</span>'; }).join('') +
+      '</div>' +
+    '</div>';
+  }
+
+  function cardHTML(s, i, mode) {
+    var uid = mode + "-" + i;
+    var beviserKnap = '<button class="toggle" type="button" data-toggle="bev-' + uid + '"' +
+      ' data-vis="Beviser fra emneplanen (' + s.chunks.length + ')"' +
+      ' data-skjul="Skjul beviser" aria-expanded="false">' +
+      'Beviser fra emneplanen (' + s.chunks.length + ')</button>';
+
+    var midten;
+    if (mode === "ai") {
+      midten =
+        '<div class="actions">' +
+          '<button class="toggle" type="button" data-toggle="beg-' + uid + '"' +
+          ' data-vis="Vis begrundelse" data-skjul="Skjul begrundelse" aria-expanded="false">' +
+          'Vis begrundelse</button>' + beviserKnap +
+        '</div>' +
+        '<div class="section" id="beg-' + uid + '" hidden>' +
+          '<h4>Begrundelse</h4><p>' + s.begrundelse + '</p>' +
+        '</div>';
+    } else {
+      midten =
+        '<p class="static-note">AI er slået fra — forslagene er rene søgeresultater. Vælg selv ud fra beviserne.</p>' +
+        '<div class="actions">' + beviserKnap + '</div>';
+    }
+
+    return '<article class="card">' +
+      '<div class="card-head">' +
+        '<span class="kle">' + s.kle + '</span>' +
+        '<div><h3>' + s.titel + '</h3>' +
+        '<p class="card-sub">' + s.niveau + ' · ' + s.sti + '</p></div>' +
+        '<span class="rank">#' + (i + 1) + '</span>' +
+      '</div>' +
+      '<div class="relevans">' +
+        '<div class="relevans-label"><span>Relevans (baseret på vektorafstand)</span></div>' +
+        '<div class="bar-track"><div class="bar-fill" style="width:' + s.relevans + '%"></div></div>' +
+      '</div>' +
+      midten +
+      '<div class="section" id="bev-' + uid + '" hidden>' +
+        '<h4>Beviser fra emneplanen</h4>' +
+        s.chunks.map(chunkHTML).join('') +
+      '</div>' +
+    '</article>';
+  }
+
+  document.getElementById("suggestions-off").innerHTML =
+    SUGGESTIONS.map(function (s, i) { return cardHTML(s, i, "off"); }).join("");
+  document.getElementById("suggestions-ai").innerHTML =
+    SUGGESTIONS.map(function (s, i) { return cardHTML(s, i, "ai"); }).join("");
+
+  /* ---------------- Detaljepanel (Gennemse) ---------------- */
+  function renderDetail(key) {
+    var emne = EMNER[key];
+    if (!emne) return;
+    var udgaaet = emne.status === "Udgået";
+
+    document.getElementById("emne-detail").innerHTML =
+      '<div class="detail-head">' +
+        '<span class="kle">' + emne.kle + '</span>' +
+        '<h3>' + emne.titel + '</h3>' +
+        '<span class="status ' + (udgaaet ? 'status-udgaaet' : '') + '">' + emne.status + '</span>' +
+      '</div>' +
+      '<p class="detail-path">' + emne.sti + '</p>' +
+      (udgaaet ? '<p class="static-note">' + emne.skjul + '</p>' : '') +
+      '<section class="detail-section"><h4>Vejledning</h4><p>' + emne.vejledning + '</p></section>' +
+      '<section class="detail-section"><h4>Stikord</h4><div class="chips-row">' +
+        emne.stikord.map(function (k) { return '<span class="chip">' + k + '</span>'; }).join('') +
+      '</div></section>' +
+      '<section class="detail-section"><h4>Handlingsfacetter</h4><div class="chips-row">' +
+        emne.facetter.map(function (f) { return '<span class="chip chip-facet">' + f + '</span>'; }).join('') +
+      '</div></section>' +
+      '<section class="detail-section"><h4>Retskildereferencer</h4><ul class="retskilde">' +
+        emne.retskilder.map(function (r) { return '<li>' + r + '</li>'; }).join('') +
+      '</ul></section>';
+
+    document.querySelectorAll("[data-emne]").forEach(function (el) {
+      el.classList.toggle("is-selected", el.getAttribute("data-emne") === key);
+    });
+  }
+
+  /* ---------------- Interaktion ---------------- */
+  document.addEventListener("click", function (e) {
+    var tab = e.target.closest(".tab");
+    if (tab) {
+      document.querySelectorAll(".tab").forEach(function (t) {
+        t.classList.toggle("is-active", t === tab);
+        t.setAttribute("aria-selected", t === tab ? "true" : "false");
+      });
+      document.querySelectorAll(".view").forEach(function (v) {
+        v.hidden = v.id !== "view-" + tab.getAttribute("data-view");
+      });
+      return;
+    }
+
+    var toggle = e.target.closest("button[data-toggle]");
+    if (toggle) {
+      var panel = document.getElementById(toggle.getAttribute("data-toggle"));
+      if (!panel) return;
+      var aabner = panel.hasAttribute("hidden");
+      panel.hidden = !aabner;
+      toggle.setAttribute("aria-expanded", aabner ? "true" : "false");
+      toggle.textContent = aabner ? toggle.dataset.skjul : toggle.dataset.vis;
+      return;
+    }
+
+    var emne = e.target.closest("[data-emne]");
+    if (emne) renderDetail(emne.getAttribute("data-emne"));
+  });
+
+  renderDetail("17.21.01");
+</script>
+</body>
+</html>

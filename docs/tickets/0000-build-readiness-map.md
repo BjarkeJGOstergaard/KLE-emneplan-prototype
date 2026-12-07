@@ -1,0 +1,48 @@
+<!-- labels: wayfinder:map -->
+
+# Wayfinder map: Build-readiness for the KLE prototype
+
+**Status:** Open
+**Assignee:** Bjark
+
+## Destination
+
+Every open decision about the KLE micro-webapp resolved (or consciously parked), so a build session can start coding with **nothing left to decide**. Building itself is uncharted — the map ends when the way is clear.
+
+## Notes
+
+- Domain: KLE case (Odense Kommune). Read `AGENTS.md`, `GLOSSARY.md`, `documents/KLE-case.md`, and `docs/adr/` before working any ticket.
+- Tracker: local markdown issues in `docs/tickets/`. This file is the map; child tickets are the numbered files in the same folder. The **frontier** is every ticket with `Status: Open` and no assignee.
+- Bjark tracks the 8-hour case budget personally — do not re-litigate scope to save time.
+- Skills per ticket type (the `wayfinder:<type>` label names it, the body never does): `grilling` + `domain-modeling` for decision tickets; `prototype` for the wireframe ticket; `research` for anything needing outside reading.
+- UI copy and domain terms are Danish; code, comments, and ADRs are English (`AGENTS.md`).
+- ADR-0001…0008 are accepted — never contradict silently; supersede via a new ADR.
+
+## Decisions so far
+
+- [Upload input surface](0002-upload-input-surface.md): paste-text + `.txt` + `.pdf`; `.docx` ruled out (kendte begrænsninger).
+- [Document → retrieval input](0003-document-retrieval-strategy.md): chunk-and-aggregate — ~1k-token chunks, best distance per emne.
+- [Hybrid fusion mechanics](0004-hybrid-fusion-mechanics.md): RRF of vector + keyword rank, structured filters stay hard; a working approach, not a hard rule.
+- [LLM structured-output contract](0005-llm-structured-output-contract.md): strict JSON (`kle_nummer`, `handlingsfacet`, `begrundelse` på dansk), top-10 candidates, off-mode fallback; relevans always retrieval distance.
+- [Test scope](0001-test-scope.md): **(b)** — unit tests + API-level tests (TestClient, fake embedder, AI-off mode); real-pgvector/Ollama integration documented as manual verification only.
+- [Environment smoke-check](0006-environment-smoke-check.md): verified — pgvector boots, bge-m3 pulls (1.2 GB, ~2 min), 1024 dims, 1.6 GB RAM in an 8 GB VM; `/api/embed` batching mandatory; KLE endpoints live (emneplan 7.5 MB, handlingsfacetter 0.8 MB, both UTF-8 XML). No blocking surprises.
+
+- [Environment smoke-check](0006-environment-smoke-check.md): verified — pgvector boots, bge-m3 pulls (1.2 GB, ~2 min), 1024 dims, 1.6 GB RAM in an 8 GB VM; `/api/embed` batching mandatory; KLE endpoints live (emneplan 7.5 MB, handlingsfacetter 0.8 MB, both UTF-8 XML). No blocking surprises.
+- [UI wireframe prototype](0008-ui-wireframe-prototype.md): reacted to and approved — resolved layout, page flow, and suggestion-card contents recorded in the ticket; two-column mode comparison is wireframe-only.
+- **Default Ollama chat model**: **gemma3:4b** (decided 2026-12-07; fits alongside bge-m3 in the 8 GB VM).
+
+## Not yet specified
+
+- Nothing. The frontier is empty except [Fictional test-document set](0007-fictional-test-documents.md), which is assigned to Bjark (he supplies the texts); it does not block the build.
+
+## Map status
+
+**Destination reached** — every decision is resolved or parked. Uncharted territory (the build itself) begins now: `docker-compose.yml`, backend, frontend, tests per ticket 0001 option (b), README.
+
+## Out of scope
+
+- Building the prototype, README, delivery prep, repo push — beyond the destination; happens after this map is done, uncharted.
+- `.docx` upload support — ruled out in [the upload decision](0002-upload-input-surface.md).
+- Cloud embeddings — ruled out by ADR-0008.
+- SSO, compliance, logging, governance — excluded by the case itself.
+- Time/budget tracking — Bjark manages it personally.
