@@ -149,9 +149,9 @@ onBeforeUnmount(stopPolling)
     <section v-if="isIngesting" class="notice notice-loading" role="status" aria-live="polite">
       <p class="notice-title">Emneplanen indlæses</p>
       <p>
-        Siden kører og arbejder på emneplanen, så forslag og søgning kan bruges. Ved første
-        opstart hentes og indekseres hele planen, og det kan tage op til cirka en halv time;
-        en genindlæsning plejer at gå hurtigere.
+        Siden kører og arbejder på emneplanen. Ved første opstart hentes og indekseres
+        hele planen, og det kan tage op til cirka en halv time; en genindlæsning plejer
+        at gå hurtigere.
       </p>
       <div
         class="progress"
