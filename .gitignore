@@ -7,3 +7,6 @@ node_modules/
 dist/
 .pytest_cache/
 .venv/
+# Raw KLE XML cache from scripts/ingest_kle.py (CACHE_DIR default).
+backend/.cache/
+.cache/

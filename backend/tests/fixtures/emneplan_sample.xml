@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Hand-written minimal emneplan fixture for the parser unit tests.
+  Mirrors the real document's field names from documents/kle-xml-findings.md and
+  exercises its gotchas: optional EmneVejledning, XHTML in VejledningTekst (both
+  real child elements and escaped markup), the [=Emne] echo stikord, an [udgår]
+  title, empty elements, a literal "tom", and Ø in a facet code.
+  Four emner across two hovedgrupper and three grupper.
+-->
+<KLE-Emneplan
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="KLE-REST-Emneplan-fuld-version-1-3.xsd">
+   <UdgivelsesDato>2026-11-01</UdgivelsesDato>
+   <Hovedgruppe>
+      <HovedgruppeNr>17</HovedgruppeNr>
+      <HovedgruppeTitel>Folkeskoleundervisning</HovedgruppeTitel>
+      <HovedgruppeVejledning>
+         <VejledningTekst>
+            <p>Sager om folkeskolen.</p>
+         </VejledningTekst>
+      </HovedgruppeVejledning>
+      <HovedgruppeAdministrativInfo>
+         <OprettetDato>2003-08-01</OprettetDato>
+      </HovedgruppeAdministrativInfo>
+      <Gruppe>
+         <GruppeNr>17.21</GruppeNr>
+         <GruppeTitel>Befordring af elever</GruppeTitel>
+         <GruppeVejledning>
+            <VejledningTekst>
+               <p>Befordring af elever til og fra skole.</p>
+            </VejledningTekst>
+         </GruppeVejledning>
+         <Emne>
+            <EmneNr>17.21.01</EmneNr>
+            <EmneTitel>Skolebuskørsel</EmneTitel>
+            <EmneVejledning>
+               <VejledningTekst>
+                  <p>Emnet dækker bl.a. sager om:</p>
+                  <ul>
+                     <li>bestilling af ruter</li>
+                     <li>klager over chauffør</li>
+                  </ul>
+               </VejledningTekst>
+            </EmneVejledning>
+            <EmneAdministrativInfo>
+               <OprettetDato>2003-08-01</OprettetDato>
+            </EmneAdministrativInfo>
+            <BevaringJaevnfoerArkivloven>K</BevaringJaevnfoerArkivloven>
+            <EmneFilter/>
+            <EmneRetskildeReference>
+               <RetskildeTitel>Lov om folkeskolen</RetskildeTitel>
+               <ParagrafEllerKapitel>§ 26</ParagrafEllerKapitel>
+               <RetsinfoAccessionNr>2020-0001234</RetsinfoAccessionNr>
+               <RetsinfoURL>https://retsinformation.dk/eli/lta/2020/1234</RetsinfoURL>
+            </EmneRetskildeReference>
+            <EmneRetskildeReference>
+               <RetskildeTitel>Bekendtgørelse om befordring af elever</RetskildeTitel>
+               <RetsinfoAccessionNr>2019-0004321</RetsinfoAccessionNr>
+            </EmneRetskildeReference>
+            <EmneStikord>
+               <Orden>1</Orden>
+               <Tekst>skolebus, befordring</Tekst>
+            </EmneStikord>
+            <EmneStikord>
+               <Orden>2</Orden>
+               <Tekst>Skolebuskørsel [=Emne]</Tekst>
+            </EmneStikord>
+            <EmneOgHandlingsfacetStikord>
+               <Orden>1</Orden>
+               <Tekst>bestilling af ruter</Tekst>
+               <HandlingsfacetNr>A26</HandlingsfacetNr>
+            </EmneOgHandlingsfacetStikord>
+            <UUID>11111111-1111-1111-1111-111111111111</UUID>
+         </Emne>
+         <Emne>
+            <EmneNr>17.21.02</EmneNr>
+            <EmneTitel>Befordring til svømmeundervisning [udgår 2026]</EmneTitel>
+            <EmneAdministrativInfo>
+               <OprettetDato>1998-01-01</OprettetDato>
+            </EmneAdministrativInfo>
+            <BevaringJaevnfoerArkivloven>tom</BevaringJaevnfoerArkivloven>
+            <EmneFilter/>
+            <UUID>22222222-2222-2222-2222-222222222222</UUID>
+         </Emne>
+      </Gruppe>
+      <Gruppe>
+         <GruppeNr>17.22</GruppeNr>
+         <GruppeTitel>Skolens økonomi</GruppeTitel>
+         <Emne>
+            <EmneNr>17.22.01</EmneNr>
+            <EmneTitel>Budgetopfølgning</EmneTitel>
+            <EmneVejledning>
+               <VejledningTekst>&lt;p&gt;Emnet dækker økonomiopfølgning.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;budget&lt;/li&gt;&lt;li&gt;regnskab&lt;/li&gt;&lt;/ul&gt;</VejledningTekst>
+            </EmneVejledning>
+            <EmneStikord>
+               <Orden>1</Orden>
+               <Tekst>budget &amp; regnskab</Tekst>
+            </EmneStikord>
+            <EmneOgHandlingsfacetStikord>
+               <Orden>1</Orden>
+               <Tekst>budget, regnskab</Tekst>
+               <HandlingsfacetNr>Ø34</HandlingsfacetNr>
+            </EmneOgHandlingsfacetStikord>
+            <UUID>33333333-3333-3333-3333-333333333333</UUID>
+         </Emne>
+      </Gruppe>
+   </Hovedgruppe>
+   <Hovedgruppe>
+      <HovedgruppeNr>00</HovedgruppeNr>
+      <HovedgruppeTitel>Kommunalbestyrelse, økonomi og planlægning</HovedgruppeTitel>
+      <HovedgruppeVejledning>
+         <VejledningTekst>
+            <p>Overordnet hovedgruppe.</p>
+         </VejledningTekst>
+      </HovedgruppeVejledning>
+      <Gruppe>
+         <GruppeNr>00.03</GruppeNr>
+         <GruppeTitel>Regional udvikling</GruppeTitel>
+         <GruppeRetskildeReference>
+            <RetskildeTitel>Lov om regioner</RetskildeTitel>
+            <RetsinfoAccessionNr>2006-0000876</RetsinfoAccessionNr>
+         </GruppeRetskildeReference>
+         <Emne>
+            <EmneNr>00.03.04</EmneNr>
+            <EmneTitel>Regionaludvikling EU</EmneTitel>
+            <EmneVejledning>
+               <VejledningTekst>
+                  <p>Emnet dækker bl.a. sager om:</p>
+               </VejledningTekst>
+            </EmneVejledning>
+            <EmneStikord>
+               <Orden>1</Orden>
+               <Tekst>EU, regionaludvikling</Tekst>
+            </EmneStikord>
+            <EmneStikord>
+               <Orden>1</Orden>
+               <Tekst>Regionaludvikling EU [=Emne]</Tekst>
+            </EmneStikord>
+            <EmneOgHandlingsfacetStikord>
+               <Orden>1</Orden>
+               <Tekst>Strukturfonde, EU, konkrete tilskud til kommunen</Tekst>
+               <HandlingsfacetNr>Ø34</HandlingsfacetNr>
+            </EmneOgHandlingsfacetStikord>
+            <UUID>44444444-4444-4444-4444-444444444444</UUID>
+         </Emne>
+      </Gruppe>
+   </Hovedgruppe>
+</KLE-Emneplan>
