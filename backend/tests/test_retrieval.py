@@ -199,6 +199,18 @@ def test_row_to_emne_tolerates_broken_json():
     assert emne["udgaar"] is True
 
 
+def test_row_to_emne_ignores_trailing_distance_column():
+    """Regression: the search SQL appends a distance/keyword_score column.
+
+    row_to_emne must map only the leading EMNE_COLUMNS, leaving the extra value
+    for the caller (which reads it off row[-1]).
+    """
+    row = ("17", "17", "h", "17.21", "g", "e", None, "[]", "[]", "[]", False, "txt", 0.42)
+    emne = retrieval.row_to_emne(row)
+    assert emne["kle_nummer"] == "17"
+    assert emne["embedded_text"] == "txt"
+
+
 def test_snippet_collapses_and_truncates():
     assert retrieval.snippet("  a\n\n b ") == "a b"
     long_text = "x" * 500

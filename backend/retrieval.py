@@ -278,7 +278,12 @@ def _as_json(value: Any, default: Any) -> Any:
 
 
 def row_to_emne(row: Sequence[Any]) -> dict[str, Any]:
-    """Map one ``EMNE_COLUMNS`` tuple onto a dict with decoded jsonb columns."""
+    """Map one ``EMNE_COLUMNS`` tuple onto a dict with decoded jsonb columns.
+
+    The search SQL appends a distance/keyword_score column to ``EMNE_COLUMNS``;
+    only the leading ``len(EMNE_COLUMNS)`` values belong to the Emne, so extra
+    trailing columns are ignored and the caller reads them off ``row[-1]``.
+    """
     (
         kle_nummer,
         hovedgruppe_nr,
@@ -292,7 +297,7 @@ def row_to_emne(row: Sequence[Any]) -> dict[str, Any]:
         retskildereferencer,
         udgaar,
         embedded_text,
-    ) = row
+    ) = row[: len(EMNE_COLUMNS)]
     return {
         "kle_nummer": kle_nummer,
         "hovedgruppe_nr": hovedgruppe_nr,
