@@ -46,13 +46,13 @@ One chunk per **Emne**, containing the full ancestor path plus metadata (`kle_nu
 
 ## Retrieval (ADR-0003)
 
-Hybrid: semantic vector search (pgvector `<->` distance) + keyword/structured filters (kle_nummer prefix, stikord). Top-k chunks go to the LLM (when enabled), which returns structured JSON constrained to the retrieved candidates (kle number, handlingsfacet, reasoning). **Relevans is always the retrieval vector distance** — never LLM self-report — shown as a neutrally labelled relevans-bar. AI mode is selected by env at startup (ADR-0007); in off mode the retrieval results are the suggestions.
+Hybrid: semantic vector search (pgvector `<->` distance) + keyword/structured filters (kle_nummer prefix, stikord). Top-k chunks go to the LLM (when enabled), which returns structured JSON constrained to the retrieved candidates (kle number, handlingsfacet, reasoning). **Relevans is always the retrieval vector distance** — never LLM self-report — shown as a neutrally labelled relevans-bar. **Presentation order also follows the measured distance** (RRF fusion only decides which emner make the top-k cut; the ticket-0004 RRF order was a working approach, not a hard rule), so the list can never contradict its own relevans bars — do not reintroduce fused-order display. An `udgået` emne may legitimately rank #1 when it is nearest; it is badged, never hidden. AI mode is selected by env at startup (ADR-0007); in off mode the retrieval results are the suggestions.
 
 ## API surface (decided round 2)
 
 Six endpoints, all read paths sharing one hybrid-retrieval module:
 
-- `GET /api/health` — startup gate: ingestion status, counts, active modes
+- `GET /api/health` — startup gate: ingestion status, counts, active modes; while ingestion is pending/running it also carries `phase`/`progress`/`total` (ticket 0011)
 - `POST /api/suggest` — document/text → ranked suggestions (forks on AI mode)
 - `GET /api/hierarchy` — full browse tree: numbers + titles + `udgaar` flags only
 - `GET /api/emner/{nr}` — emne details (vejledning, stikord, handlingsfacetter, retskilder)

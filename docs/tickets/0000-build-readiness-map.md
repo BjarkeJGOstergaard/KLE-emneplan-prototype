@@ -33,7 +33,8 @@ Every open decision about the KLE micro-webapp resolved (or consciously parked),
 
 ## Not yet specified
 
-- Nothing left to decide — the three post-build additions below are specified and ready to build. The open frontier: [Fictional test-document set](0007-fictional-test-documents.md) (assigned to Bjark), plus the feedback-session additions [Hierarchy-tree depth hues](0009-hierarchy-tree-depth-hues.md) and [Ingestion-gate indeterminate loading bar](0010-ingestion-gate-indeterminate-bar.md), both startable immediately, and [Ingestion determinate progress bar](0011-ingestion-determinate-progress-bar.md), blocked by 0010.
+- One conscious open product call: an **udgået emne may rank #1** when it is genuinely the nearest match (distance-ordered presentation, feedback session 2026-12-07). It is badged "Udgået" but not pushed down. If active emner should always sort above udgåede at equal content, that is a new decision to record here — it was offered and not yet answered.
+- Otherwise nothing left to decide. Remaining open items are all execution, not decisions: [Fictional test-document set](0007-fictional-test-documents.md) (assigned to Bjark), and the **live reindex demo** that closes [0010](0010-ingestion-gate-indeterminate-bar.md)/[0011](0011-ingestion-determinate-progress-bar.md) (implemented and deployed; needs Bjark's go-ahead since it disables the site for ~25–30 min).
 
 ## Map status
 
@@ -43,7 +44,7 @@ Every open decision about the KLE micro-webapp resolved (or consciously parked),
 - Live verification done: ingestion of 2,401 emner (24 udgåede) against the real KLE API, all six endpoints exercised on the real index, `POST /api/suggest` returns 17.21.01 Befordring af folkeskoleelever as the #1 hit for a school-bus complaint.
 - Remaining, not blocking: [Fictional test-document set](0007-fictional-test-documents.md) (Bjark supplies texts — add expected-KLE notes and demo with them); a deliberate code-review pass was NOT run before this session closed — tests + live checks cover integration, but a review session is a sensible next step before delivery prep.
 
-**Post-build additions (user feedback, 2026-12-07):** three tickets opened from live demo feedback — tree depth hues (0009), indeterminate ingestion bar (0010), determinate progress bar (0011, blocked by 0010). Also settled the same session: search/suggest presentation order now follows the measured vector distance, and both expansion flows scroll into view where the user pressed.
+**Post-build additions (user feedback, 2026-12-07):** three tickets opened from live demo feedback, all implemented the same day (delegated to subagents, orchestrator-reviewed): [tree depth hues](0009-hierarchy-tree-depth-hues.md) (closed), [indeterminate ingestion bar](0010-ingestion-gate-indeterminate-bar.md) and [determinate progress bar](0011-ingestion-determinate-progress-bar.md) (both implemented and deployed; only the live reindex demo remains). The same session also fixed: retrieval rows crashing `row_to_emne` on live SQL (the fake-store tests had never exercised the real 13-column shape), presentation order now follows the measured vector distance, and both expansion flows scroll into view where the user pressed. Backend now at 162 offline tests.
 
 ## Out of scope
 
