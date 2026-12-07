@@ -63,10 +63,10 @@ Six endpoints, all read paths sharing one hybrid-retrieval module:
 
 ```bash
 cp .env.example .env   # optional — a key is only needed for cloud-LLM mode (LLM_PROVIDER=openai); the default (off) runs fully local and key-free
-docker compose up      # frontend :8080, backend :8000, postgres :5432, ollama :11434
+docker compose up      # frontend :8080, backend :8000, ollama :11434 (postgres stays internal — port 5432 is taken on this host)
 ```
 
-First startup runs ingestion (fetch → parse → embed → store) and pulls the local embedding model; it is slow on purpose. Subsequent starts reuse the volume.
+First startup runs ingestion (fetch → parse → embed → store) and pulls the local embedding model; expect ~30 min on CPU, visible via `GET /api/health`. Subsequent starts reuse the volume. For `LLM_PROVIDER=ollama`, the chat model default is `gemma3:4b` (env `OLLAMA_CHAT_MODEL`).
 
 ## Language
 

@@ -37,7 +37,11 @@ Every open decision about the KLE micro-webapp resolved (or consciously parked),
 
 ## Map status
 
-**Destination reached** — every decision is resolved or parked. Uncharted territory (the build itself) begins now: `docker-compose.yml`, backend, frontend, tests per ticket 0001 option (b), README.
+**Destination reached; build essentially complete (2026-12-07).** Everything the map cleared:
+
+- WP1–WP5 built, committed on `main`: compose stack, ingestion pipeline, six-endpoint API (hybrid RRF, off/ollama/openai modes), Vue frontend per the approved wireframe, 150 offline tests.
+- Live verification done: ingestion of 2,401 emner (24 udgåede) against the real KLE API, all six endpoints exercised on the real index, `POST /api/suggest` returns 17.21.01 Befordring af folkeskoleelever as the #1 hit for a school-bus complaint.
+- Remaining, not blocking: [Fictional test-document set](0007-fictional-test-documents.md) (Bjark supplies texts — add expected-KLE notes and demo with them); a deliberate code-review pass was NOT run before this session closed — tests + live checks cover integration, but a review session is a sensible next step before delivery prep.
 
 ## Out of scope
 

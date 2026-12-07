@@ -11,14 +11,23 @@ default `off` mode is fully local and key-free (ADR-0007).
 ```bash
 cp .env.example .env   # optional — a key is only needed for cloud-LLM mode (LLM_PROVIDER=openai);
                        # the default (off) runs fully local and key-free
-docker compose up      # frontend :8080, backend :8000, postgres :5432, ollama :11434
+docker compose up      # frontend :8080, backend :8000, ollama :11434 (postgres stays internal)
 ```
 
-First startup runs ingestion (fetch → parse → embed → store) and pulls the local embedding model;
-it is slow on purpose. Subsequent starts reuse the volume.
+First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
+embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
+until ingestion is done; poll `GET /api/health` ("ingestion": "running" → "done"). Image and
+model downloads add a few more minutes on a cold machine. Subsequent starts skip ingestion and
+reuse the `db-data` volume. With `LLM_PROVIDER=ollama`, the chat model (`gemma3:4b`, ~3 GB) is
+pulled on first use.
 
 Endpoints: open the app at <http://localhost:8080>, check <http://localhost:8000/api/health>.
 Interactive API docs: <http://localhost:8000/docs>.
+
+Every suggestion carries its evidence chunks and a neutral "Relevans (baseret på vektorafstand)"
+bar — relevans is always the measured retrieval distance, never an LLM self-assessment
+(ADR-0003/0006; in `off` mode there is no LLM at all and the reasoning section is replaced by a
+static note).
 
 | Endpoint | Purpose |
 | --- | --- |

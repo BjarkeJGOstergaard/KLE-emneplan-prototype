@@ -28,6 +28,8 @@
 
 **Surprises:** none blocking. Two build-relevant notes recorded above: (a) use `/api/embed` batching; (b) first-startup slowness is dominated by image/model downloads, not ingestion compute.
 
+**Addendum (first real ingestion, same day):** in-compose embedding runs ~20 s per 32-batch (CPU shared with other containers) → full 2,401-chunk ingestion ≈ 25–30 min, plus a one-time fetch of 7.5 MB. Still comfortably within "first startup is slow on purpose". Also: `api.kle-online.dk` answers `Accept: application/xml`-only with **406 Not Acceptable** — always send `Accept: text/xml, application/xml`. And the handlingsfacetter document uses `HandlingsfacetNr`/`HandlingsfacetTitel`/`HandlingsfacetKategoriNr` element names, never bare `Nr`/`Titel` (cost of learning this live: one re-ingestion).
+
 **Leftovers:** `.smokecheck/ollama-data/` holds the pulled bge-m3 (1.2 GB) so the real stack can bind-mount it instead of re-downloading; containers stopped. Delete the dir once the real compose volume has the model.
 **Map:** [Build-readiness map](0000-build-readiness-map.md)
 
