@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { isAiMode } from '../lib/modes'
 import RelevansBar from './RelevansBar.vue'
 import EvidencePanel from './EvidencePanel.vue'
@@ -17,7 +17,28 @@ const props = defineProps({
 const showBegrundelse = ref(false)
 const showBeviser = ref(false)
 
+const begrundelseEl = ref(null)
+const beviserEl = ref(null)
+
 const hasBegrundelse = computed(() => Boolean(props.suggestion.begrundelse))
+
+// Expansions render below their toggle. When the card sits near the fold the
+// new content would land off-screen, so scroll it just into view — the
+// expansion then appears right where the user pressed.
+async function revealIntoView(el) {
+  await nextTick()
+  el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+
+async function toggleBegrundelse() {
+  showBegrundelse.value = !showBegrundelse.value
+  if (showBegrundelse.value) await revealIntoView(begrundelseEl.value)
+}
+
+async function toggleBeviser() {
+  showBeviser.value = !showBeviser.value
+  if (showBeviser.value) await revealIntoView(beviserEl.value)
+}
 </script>
 
 <template>
@@ -44,7 +65,7 @@ const hasBegrundelse = computed(() => Boolean(props.suggestion.begrundelse))
         class="toggle"
         type="button"
         :aria-expanded="showBegrundelse"
-        @click="showBegrundelse = !showBegrundelse"
+        @click="toggleBegrundelse"
       >
         {{ showBegrundelse ? 'Skjul begrundelse' : 'Vis begrundelse' }}
       </button>
@@ -52,13 +73,13 @@ const hasBegrundelse = computed(() => Boolean(props.suggestion.begrundelse))
         class="toggle"
         type="button"
         :aria-expanded="showBeviser"
-        @click="showBeviser = !showBeviser"
+        @click="toggleBeviser"
       >
         {{ showBeviser ? 'Skjul beviser' : 'Beviser fra emneplanen' }}
       </button>
     </div>
 
-    <div v-if="hasBegrundelse && showBegrundelse" class="section">
+    <div v-if="hasBegrundelse && showBegrundelse" ref="begrundelseEl" class="section">
       <h4>Begrundelse</h4>
       <p>{{ suggestion.begrundelse }}</p>
     </div>
@@ -69,6 +90,8 @@ const hasBegrundelse = computed(() => Boolean(props.suggestion.begrundelse))
       Sprogmodellen gav ingen begrundelse for dette forslag. Vurder selv ud fra beviserne.
     </p>
 
-    <EvidencePanel v-if="showBeviser" :suggestion="suggestion" />
+    <div v-if="showBeviser" ref="beviserEl">
+      <EvidencePanel :suggestion="suggestion" />
+    </div>
   </article>
 </template>

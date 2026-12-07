@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getEmne, getHierarchy, searchEmner, describeError } from '../api'
 import { normaliseEmne, normaliseHierarchy, normaliseSuggestions, parentNumbers } from '../lib/shape'
 import { toBarWidths } from '../lib/relevance'
@@ -27,6 +27,7 @@ const emne = ref(null)
 const emneLoading = ref(false)
 const emneError = ref('')
 const treeRef = ref(null)
+const gridRef = ref(null)
 
 let debounceTimer = null
 let requestSeq = 0
@@ -94,10 +95,15 @@ async function openEmne(nr) {
   }
 }
 
-function selectFromResult(result) {
+async function selectFromResult(result) {
   openEmne(result.nr)
   // Reveal the hit's branch of the tree so the employee keeps their bearings.
   treeRef.value?.expandTo(parentNumbers(result.nr))
+  // The detail panel sits below the search hits; without this the visible
+  // change happens at the bottom of the screen instead of where the user
+  // pressed, so bring the emne detail up to the press position.
+  await nextTick()
+  gridRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 onMounted(loadHierarchy)
@@ -137,7 +143,7 @@ onBeforeUnmount(() => {
       @select="selectFromResult"
     />
 
-    <div class="browse-grid">
+    <div ref="gridRef" class="browse-grid">
       <HierarchyTree
         ref="treeRef"
         :tree="hierarchy"
