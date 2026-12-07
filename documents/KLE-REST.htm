@@ -1,0 +1,176 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html><head>
+        <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+        <title>KLE-REST</title>
+        <link href="KLE-REST_files/index_KIY2.css" rel="stylesheet" type="text/css" media="all">
+    </head>
+    <body>
+        <div id="header">
+            <h1>&nbsp;KLE-REST</h1>
+        </div>
+        <div id="header_sub">
+            Version November 2026&nbsp;&nbsp;
+        </div>
+        <div id="content">
+            <p>
+                KLE-REST udstiller emnesystematikken KLE som RESTful web service.
+            </p>
+            <h2>Ophavsret</h2>
+            <p>
+                Anvendelse af KL Emnesystematik og dertil hørende services kræver i alle forhold et skriftligt samtykke. KL forbeholder sig alle rettigheder til den administrative taksonomi og deraf følgende systematik, jvf. Bernerkonventionen og den deraf følgende gældende danske lov om ophavsret. Kontakt KL, Flemming Nielsen, fln@kl.dk for indgåelse af aftale, forud for anvendelse.
+            </p>
+            <h2>Skemaer</h2>
+            <p>
+                Samtlige REST-skemaer, samt tidligere udgaver kan tilgås her:
+            </p>
+            <ul>
+                <li><a href="http://skemaer.kle-online.dk/rest_1_0/">Skemaer per februar 2013</a> Første udgave</li>
+                <li><a href="http://skemaer.kle-online.dk/rest_1_1/">Skemaer per september 2016</a> Justering til XML 2.0 format</li>
+                <li><a href="http://skemaer.kle-online.dk/rest_1_2/">Skemaer per december 2017</a> Indførsel af mere konsekvent navngivning samt ensretning af typer</li>
+            </ul>
+            <h2>Dokumentation</h2>
+            <p>
+                Her følger en dokumentation af de forskellige funktioner, der er tilgængelige i KLE-REST.
+            </p>
+            <p>
+                Som udgangspunkt er udgåede elementer IKKE er inkluderet i de returnerede data. Hvis du ønsker at få udgåede
+                elementer med i resultatet, så skal du tilføje parameteren "udgaaede=true" på REST-kaldet. F.eks.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/emne/81.20.00?udgaaede=true (<a href="https://api.kle-online.dk/resources/emne/81.20.00?udgaaede=true">Udgået emne 81.20.00</a>)</li>
+                <li>http://api.kle-online.dk/resources/stikord/07.00.01?udgaaede=true (<a href="https://api.kle-online.dk/resources/stikord/17.00.01?udgaaede=true">Stikord til udgået emne 17.00.01</a>)</li>
+            </ul>
+            <p>
+                UUID'er er som udgangspunkt kun inkluderet i de fulde udgaver af hhv. emneplan og handlingsfacetter (se nedenfor). Det er dog muligt at få UUID'er inkluderet ved
+                at tilføje parameteren "uuid=true" til url'en. F.eks.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/emne/00.01.00?uuid=true (<a href="https://api.kle-online.dk/resources/emne/00.01.00?uuid=true">Emne 00.01.00 med UUID</a>)</li>
+            </ul>
+            <h2>Emneplan</h2>
+            <p>
+                Emneplanen er tilgængelig via de tre grundlæggende resourcetyper: Hovedgrupper, grupper og emner.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/hovedgrupper (<a href="https://api.kle-online.dk/resources/hovedgrupper">link</a>)</li>
+                <li>http://api.kle-online.dk/resources/grupper (<a href="https://api.kle-online.dk/resources/grupper">link</a>)</li>
+                <li>http://api.kle-online.dk/resources/emner (<a href="https://api.kle-online.dk/resources/emner">link</a>)</li>
+            </ul>
+            <p>
+                Ved kald af ovenstående url'er returnerer rest-servicen en "listevisning" af samtlige aktive hovedgrupper, grupper eller
+                emner i  den nuværende udgave af KLE. Resultatet bliver leveret som XML.
+            </p>
+            <p>
+                Listevisningen indeholder kun helt grundlæggende
+                oplysninger om den/det enkelte hovedgruppe, gruppe eller emne.
+            </p>
+            <h3>Detaljevisning</h3>
+            <p>
+                For at returnere samtlige attributter på et KLE-element kan man kalde følgende funktioner med det
+                pågældende elements nummer.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/hovedgruppe/{nummer} (<a href="https://api.kle-online.dk/resources/hovedgruppe/00">hovedgruppe 00</a>)</li>
+                <li>http://api.kle-online.dk/resources/gruppe/{nummer} (<a href="https://api.kle-online.dk/resources/gruppe/00.01">gruppe 00.01</a>)</li>
+                <li>http://api.kle-online.dk/resources/emne/{nummer} (<a href="https://api.kle-online.dk/resources/emne/00.01.00">emne 00.01.00</a>)</li>
+            </ul>
+            <p>
+                Et kald af ovenstående URL'er med et aktivt KLE-nummer returnerer en "detaljevisning" af det enkelte KLE-element.
+                URL-henvisninger til de enkelte elementer står også angivet i ref-attributten i listevisningen.
+            </p>
+            <p>
+                Detaljevisningen af hovedgrupper og grupper inkluderer også en liste af hhv. grupper og emner, som er inkluderet i
+                hovedgruppen eller gruppen.
+            </p>
+            <h3>Fuld emneplan og alle handlingsfacetter</h3>
+            <p>
+                Det er muligt at få returneret den fulde emneplan i et KLE XML 2.0-lignende format, som dog også inkluderer stikord (hvad KLE XML 2.0 ikke gør).
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/kle/emneplan (<a href="https://api.kle-online.dk/resources/kle/emneplan">hele emneplanen i én XML</a>)</li>
+                <li>http://api.kle-online.dk/resources/kle/handlingsfacetter (<a href="https://api.kle-online.dk/resources/kle/handlingsfacetter">alle handlingsfacetter i én XML</a>)</li>
+            </ul>
+            <p>
+                De komplette udgaver af hhv. emneplan og handlingsfacetter indeholder IKKE udgåede elementer som udgangspunkt. Hvis man vil have udgåede elementer med kan det foregå på én af følgende måder:
+                </p><li>http://api.kle-online.dk/resources/kle/emneplan?udgaaede=true (<a href="https://api.kle-online.dk/resources/kle/emneplan?udgaaede=true">inklusive alle udgåede elementer</a>)</li>
+                <li>http://api.kle-online.dk/resources/kle/emneplan?dato-start=2007-01-01 (<a href="https://api.kle-online.dk/resources/kle/emneplan?dato-start=2007-01-01">inklusive udgåede elementer, som er udgået fra datoen 01.01.2007</a>)</li>
+                <li>http://api.kle-online.dk/resources/kle/emneplan?dato-slut=2006-12-31 (<a href="https://api.kle-online.dk/resources/kle/emneplan?dato-slut=2006-12-31">inklusive udgåede elementer, som er udgået før eller på datoen 31.12.2016</a>)</li>
+            <p></p>
+            <p>
+                Bemærk at download af udgave med udgåede kan tage op til et minut.
+            </p>
+            <h3>Historik</h3>
+            <p>
+                Alle hovedgrupper, grupper og emner har en redigeringshistorik med en dato for oprettelse, seneste rettelse og evt. ugåetdato. Det er muligt at hente denne historik for alle eller udvalgte emner:
+                </p><li>http://api.kle-online.dk/resources/historik/emner/?dato-start=1971-01-01&amp;dato-slut=2100-01-01 (<a href="https://api.kle-online.dk/resources/historik/emner/?dato-start=1971-01-01&amp;dato-slut=2100-01-01">Historik på emner, grupper og hovedgrupper oprettet, rettet eller nedlagt i det angivne tidsinterval</a>)</li>
+                <li>http://api.kle-online.dk/resources/historik/emne/54.18.11 (<a href="https://api.kle-online.dk/resources/historik/emne/54.18.11">Historik på et enkelt emne, gruppe eller hovedgruppe</a>)</li>
+            <p></p>
+            <h2>Handlingsfacetter</h2>
+            <p>
+                Handlingsfacetterne er tilgængelige via de to grundlæggende resourcetyper: Handlingsfacetkategori og handlingsfacet.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/handlingsfacetkategorier (<a href="https://api.kle-online.dk/resources/handlingsfacetkategorier">link</a>)</li>
+                <li>http://api.kle-online.dk/resources/handlingsfacetter (<a href="https://api.kle-online.dk/resources/handlingsfacetter">link</a>)</li>
+            </ul>
+            <p>
+                Som med elementerne fra emneplanen så indeholder listevisningen af handlingsfacetterne kun de helt grundlæggende
+                oplysninger om den enkelte handlingsfacet.
+            </p>
+            <h3>Detaljevisning</h3>
+            <p>
+                For at returnere samtlige attributter på en handlingsfacet kan man kalde følgende funktioner med den
+                pågældende handlingsfacets nummer.
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/handlingsfacetkategori/{nummer} (<a href="https://api.kle-online.dk/resources/handlingsfacetkategori/A">Handlingsfacetkategori A</a>)</li>
+                <li>http://api.kle-online.dk/resources/handlingsfacet/{nummer} (<a href="https://api.kle-online.dk/resources/handlingsfacet/A00">Handlingsfacet A00</a>)</li>
+            </ul>
+            <h2>Stikord</h2>
+            <p>
+                Et stikord er en tekststreng, som peger på et KLE-element (hovedgruppe, gruppe, emne eller handlingsfacet), eller på en
+                kombination af en hovedgruppe, gruppe eller emne og en handlingsfacet.
+            </p>
+            <p>
+                Et stikord kan også være et såkaldt retskildestikord, som er titlen på en given retskilde (f.eks. lov eller bekendtgørelse),
+                som en given gruppe eller et givent emne peger på.
+            </p>
+            <p>
+                Stikord kan anvendes i søge- og opslagssammenhæng, og kan i REST-interfacet tilgås på basis af enten et
+                hovedgruppenummer, gruppenummer, emnenummer eller handlingsfacetnummer. Det er IKKE muligt at hente samtlige stikord i
+                KLE via et enkelt REST-kald.
+            </p>
+            <p>
+                Der følgende muligheder for kald af stikordsfunktionen:
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/stikord/{hg/g/e-nummer} (<a href="https://api.kle-online.dk/resources/stikord/17.03.09">Stikord til emne 17.03.09</a>)</li>
+                <li>http://api.kle-online.dk/resources/stikord/{hf-nummer} (<a href="https://api.kle-online.dk/resources/stikord/G01">Stikord til handlingsfacet G01</a>)</li>
+            </ul>
+            Eksemplet for emnet 17.03.09 inderholder både almindelige stikord samt retskildestikord.
+            <h2>Indenrigsministeriets kontoplan</h2>
+            <p>
+                Indenrigsministeriets kontoplan er en del af budget- og regnskabssystem for kommuner, også kaldet den autoriserede kontoplan (læs mere <a href="https://www.budregn.im.dk/budget-og-regnskabssystem-for-kommuner/">her</a>). 
+            </p>
+            <p>
+                KLE-redaktionen har udarbejdet en BETA XML-opmærket udgave af kontoplanen til brug i KLE-online (se <a href="http://skemaer.kle-online.dk/rest/IMKontoplan.xsd">skema</a>).
+            </p>
+            <p>
+                Der følgende muligheder for kald af kontoplansfunktionen:
+            </p>
+            <ul>
+                <li>http://api.kle-online.dk/resources/imkontoplan (<a href="https://api.kle-online.dk/resources/imkontoplan">Hele kontoplanen</a>)</li>
+            </ul>
+            <p>
+                Adgang til at læse kontoplanen kræver login og password, som kan udleveres ved henvendelse til Flemming Nielsen (fln@kl.dk).
+            </p>
+            <br><br><br><br>
+            <br><br><br><br>
+            <br><br><br><br>
+        </div>
+        <div id="footer">
+            Seneste opdateringer: Uden udgåede Ons., 25 nov. 2026 14:58:00 +0100, med udgåede Ons., 25 nov. 2026 14:51:00 +0100, stage Tirs., 24 nov. 2026 14:42:00 +0100  
+        </div>
+    
+
+</body></html>

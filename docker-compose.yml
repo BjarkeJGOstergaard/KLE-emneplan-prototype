@@ -1,0 +1,65 @@
+# KLE prototype — single-stack compose file (ADR-0001: monorepo, one `docker compose up`).
+#
+# Ports: frontend :8080 · backend :8000 · postgres :5432 · ollama :11434
+# Before first run: `cp .env.example .env`
+#
+# Data lifecycle (ADR-0002): KLE data is fetched from api.kle-online.dk once on first
+# startup and cached in the `db-data` volume. Refresh = delete the volume + restart.
+name: kle
+
+services:
+  # PostgreSQL 16 + pgvector. One chunk per Emne (ADR-0005), 1024-dim vectors (ADR-0008).
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: kle
+      POSTGRES_PASSWORD: kle
+      POSTGRES_DB: kle
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kle -d kle"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Ollama serves both the local chat model (ADR-0007 `ollama` mode) and the
+  # always-local bge-m3 embedding model (ADR-0008). The bind mount points at the
+  # pre-pulled model store so bge-m3 is not downloaded again.
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./.ollama-data:/root/.ollama
+
+  # FastAPI app. Configuration comes from .env (LLM_PROVIDER, OPENAI_API_KEY,
+  # OLLAMA_CHAT_MODEL, EMBED_MODEL); the two values below are compose-internal
+  # service addresses and override anything set in .env.
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://kle:kle@db:5432/kle
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+
+  # Vue 3 + Vite build, served by nginx on :8080 (SPA fallback + /api proxy -> backend).
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
