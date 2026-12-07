@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import db
+from scripts import ingest_kle
 from scripts.ingest_kle import (
     EMBEDDING_DIM,
     Emne,
@@ -371,6 +373,20 @@ def test_embed_texts_empty_input_makes_no_request():
     assert client.calls == []
 
 
+def test_embed_texts_reports_every_batch():
+    """The on_batch callback is what turns batching into visible progress (0011)."""
+    client = FakeEmbedClient()
+    seen: list[tuple[int, int]] = []
+    embed_texts(
+        [f"tekst {index}" for index in range(5)],
+        batch_size=2,
+        client=client,
+        log=lambda *_: None,
+        on_batch=lambda done, total: seen.append((done, total)),
+    )
+    assert seen == [(2, 5), (4, 5), (5, 5)]
+
+
 def test_embed_texts_rejects_wrong_dimension():
     client = FakeEmbedClient(dim=3)
     with pytest.raises(RuntimeError, match="1024-dim"):
@@ -391,3 +407,154 @@ def test_build_embedded_text_skips_empty_parts():
         ]
     )[0]
     assert chunk.embedded_text == "HG\nG\nTitel"
+
+
+# ---------------------------------------------------------------------------
+# Ingestion progress (ticket 0011)
+#
+# run_ingestion talks to Postgres only through db.* plus store_chunks, so the
+# whole pipeline can be driven offline: a recording fake for ingestion_meta,
+# cached XML fixtures instead of api.kle-online.dk, and the real embed loop with
+# a fake HTTP client (no Ollama).
+# ---------------------------------------------------------------------------
+
+
+def _as_meta_str(values: dict) -> dict[str, str]:
+    """Mirror db.write_meta's coercion so assertions match what is stored."""
+    return {key: "" if value is None else str(value) for key, value in values.items()}
+
+
+class ProgressConn:
+    """Inert connection that records every ingestion_meta write in order."""
+
+    def __init__(self) -> None:
+        self.meta: dict[str, str] = {"status": db.STATUS_PENDING}
+        self.writes: list[dict[str, str]] = []
+        self.closed = False
+
+    def record(self, values: dict) -> None:
+        snapshot = _as_meta_str(values)
+        self.writes.append(snapshot)
+        self.meta.update(snapshot)
+
+    def progress_writes(self) -> list[dict[str, str]]:
+        """Writes that carry a phase label — i.e. the ticket 0011 progress writes."""
+        return [write for write in self.writes if "phase" in write]
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def offline_pipeline(monkeypatch, tmp_path) -> ProgressConn:
+    """run_ingestion wired to fixtures + a fake embedder, with no DB or network."""
+    return _install_offline_pipeline(monkeypatch, tmp_path)
+
+
+@pytest.fixture
+def offline_pipeline_with_broken_meta(monkeypatch, tmp_path) -> ProgressConn:
+    """Same pipeline, but every progress write to ingestion_meta fails."""
+    return _install_offline_pipeline(monkeypatch, tmp_path, fail_progress=True)
+
+
+def _install_offline_pipeline(monkeypatch, tmp_path, *, fail_progress: bool = False) -> ProgressConn:
+    """Point run_ingestion at fixtures and recorders; return the fake connection."""
+    conn = ProgressConn()
+
+    def write_meta(connection, values):
+        if fail_progress and "phase" in values and "status" not in values:
+            raise RuntimeError("simulated ingestion_meta failure")
+        connection.record(values)
+
+    monkeypatch.setattr(db, "connect", lambda *args, **kwargs: conn)
+    monkeypatch.setattr(db, "ensure_schema", lambda connection: None)
+    monkeypatch.setattr(db, "ingestion_status", lambda connection: connection.meta.get("status"))
+    monkeypatch.setattr(db, "read_meta", lambda connection: dict(connection.meta))
+    monkeypatch.setattr(db, "write_meta", write_meta)
+    monkeypatch.setattr(
+        ingest_kle,
+        "store_chunks",
+        lambda connection, chunks, embeddings, log=print: len(chunks),
+    )
+
+    # fetch_xml reuses the raw-XML cache, so nothing reaches api.kle-online.dk.
+    (tmp_path / "emneplan.xml").write_bytes((FIXTURES / "emneplan_sample.xml").read_bytes())
+    (tmp_path / "handlingsfacetter.xml").write_bytes(
+        (FIXTURES / "handlingsfacetter_sample.xml").read_bytes()
+    )
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path))
+
+    real_embed_texts = ingest_kle.embed_texts
+
+    def embed_in_small_batches(texts, **kwargs):
+        # batch_size=2 over the 4 fixture emner => two on_batch progress writes.
+        return real_embed_texts(texts, batch_size=2, client=FakeEmbedClient(), **kwargs)
+
+    monkeypatch.setattr(ingest_kle, "embed_texts", embed_in_small_batches)
+    return conn
+
+
+def test_run_ingestion_records_progress_meta_per_batch(offline_pipeline):
+    assert ingest_kle.run_ingestion(force=True, log=lambda *_: None) == 0
+
+    embed_counts = [
+        (write["progress"], write["total"])
+        for write in offline_pipeline.progress_writes()
+        if write["phase"] == ingest_kle.PHASE_EMBED
+    ]
+    # 0/4 at the start of embedding, then one write per batch (2, then 4).
+    assert embed_counts == [("0", "4"), ("2", "4"), ("4", "4")]
+
+    # The count only ever moves forward, and the total is the chunk count.
+    assert {total for _, total in embed_counts} == {"4"}
+    assert [int(done) for done, _ in embed_counts] == sorted(int(done) for done, _ in embed_counts)
+
+    # Stage labels arrive in pipeline order and the store phase closes it out.
+    phases = [write["phase"] for write in offline_pipeline.progress_writes()]
+    assert phases[0] == ingest_kle.PHASE_FETCH
+    assert phases[1] == ingest_kle.PHASE_PARSE
+    assert phases[-1] == ingest_kle.PHASE_STORE
+    assert phases.index(ingest_kle.PHASE_EMBED) < phases.index(ingest_kle.PHASE_STORE)
+
+    # The store phase reports a complete bar, not an unknown one.
+    store_counts = [
+        (write["progress"], write["total"])
+        for write in offline_pipeline.progress_writes()
+        if write["phase"] == ingest_kle.PHASE_STORE
+    ]
+    assert store_counts == [("4", "4")]
+
+    # Done status still lands last and carries the run summary.
+    assert offline_pipeline.writes[-1]["status"] == db.STATUS_DONE
+    assert offline_pipeline.meta["emner"] == "4"
+
+
+def test_run_ingestion_ignores_failing_progress_writes(offline_pipeline_with_broken_meta):
+    conn = offline_pipeline_with_broken_meta
+    logs: list[str] = []
+    assert ingest_kle.run_ingestion(force=True, log=logs.append) == 0
+
+    assert any("progress write failed" in line for line in logs)
+    # The pipeline ran to completion despite losing every progress write.
+    assert conn.meta["status"] == db.STATUS_DONE
+
+
+def test_write_progress_swallows_database_errors(monkeypatch):
+    def boom(connection, values):
+        raise RuntimeError("ingestion_meta is gone")
+
+    monkeypatch.setattr(db, "write_meta", boom)
+    logs: list[str] = []
+    ingest_kle.write_progress(
+        object(), phase=ingest_kle.PHASE_EMBED, progress=32, total=2401, log=logs.append
+    )
+    assert len(logs) == 1
+    assert "progress write failed" in logs[0]
+
+
+def test_write_progress_records_phase_progress_total(monkeypatch):
+    written: list[dict] = []
+    monkeypatch.setattr(db, "write_meta", lambda connection, values: written.append(values))
+
+    ingest_kle.write_progress(object(), phase=ingest_kle.PHASE_EMBED, progress=432, total=2401)
+    assert written == [{"phase": "embed", "progress": 432, "total": 2401}]

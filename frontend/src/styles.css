@@ -161,19 +161,32 @@ button {
   word-break: break-word;
 }
 
-/* ---------- Ingestion gate: indeterminate progress bar (ticket 0010) ----------
-   The backend exposes no ingestion counter yet, so the bar cannot honestly show a
-   percentage. Approach: a fixed-width band (25% of the track) sweeps left to right
-   and wraps — `translateX(-100%)` puts it fully off the left edge, `translateX(400%)`
-   moves it 400% of its own width = 100% of the track, so it exits right exactly as
-   the next pass enters left. One linear, looping CSS keyframe on a single element:
-   no libraries, no JS timer, and it reads as "work in progress" without implying a
-   known end point. The gate layout (heading, copy, bar, hint) is settled here, so
-   ticket 0011 only has to give `.progress-fill` a determinate width instead of the
-   sweep animation — nothing around it needs to move. */
+/* ---------- Ingestion gate: progress bar (tickets 0010 + 0011) ----------
+   Ticket 0010 (indeterminate): while the backend has no counter, the bar cannot
+   honestly show a percentage. Approach: a fixed-width band (25% of the track)
+   sweeps left to right and wraps — `translateX(-100%)` puts it fully off the left
+   edge, `translateX(400%)` moves it 400% of its own width = 100% of the track, so
+   it exits right exactly as the next pass enters left. One linear, looping CSS
+   keyframe on a single element: no libraries, no JS timer, and it reads as "work
+   in progress" without implying a known end point.
+
+   Ticket 0011 (determinate): once ingestion_meta carries `progress`/`total`,
+   App.vue puts the real width on the fill as an inline style and adds
+   `.progress-determinate` to the track. Inline width beats both the 25% band and
+   the sweep, and the modifier class switches the animation off — the gate layout
+   around the bar is unchanged. No CSS transition on purpose: /api/health is
+   polled every 4 s, so a tween would animate between stale samples rather than
+   real progress. */
 .notice-loading .notice-title {
   font-size: 13.5px;
   font-weight: 600;
+  color: var(--ink);
+}
+
+/* Phase line above the bar: "Beregner vektorer 432 af 2.401…". */
+.notice-loading .progress-phase {
+  font-family: var(--mono);
+  font-size: 12px;
   color: var(--ink);
 }
 
@@ -193,6 +206,11 @@ button {
   width: 25%;
   background: var(--ink);
   animation: ingestion-sweep 1.9s linear infinite;
+}
+
+/* Determinate fill (ticket 0011): the width comes from the inline style. */
+.notice-loading .progress-determinate .progress-fill {
+  animation: none;
 }
 
 @keyframes ingestion-sweep {
@@ -216,6 +234,13 @@ button {
       var(--ink) 0 10px,
       var(--line-strong) 10px 20px
     );
+  }
+
+  /* Determinate under reduced motion: the inline width is already the real
+     progress, so a plain solid fill is honest here — no sweeping, no stripes. */
+  .notice-loading .progress-determinate .progress-fill {
+    transform: none;
+    background: var(--ink);
   }
 }
 

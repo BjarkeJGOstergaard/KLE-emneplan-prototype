@@ -106,6 +106,10 @@ def health() -> dict:
 
     Env is read per request so a restarted container (or a test) sees the
     current LLM_PROVIDER without re-importing the module.
+
+    While ingestion is pending/running the payload also carries ``phase``,
+    ``progress`` and ``total`` (ticket 0011) so the gate can draw a determinate
+    progress bar; those keys are omitted once the run is done or failed.
     """
     provider = llm.active_provider()
     payload: dict = {
@@ -144,6 +148,14 @@ def health() -> dict:
         payload["udgivelsesdato"] = meta["udgivelsesdato"]
     if meta.get("finished_at"):
         payload["finished_at"] = meta["finished_at"]
+
+    # Live pipeline progress (ticket 0011). Only meaningful mid-run: a done or
+    # failed ingestion must not leave a half-filled bar in the gate.
+    if ingestion in (db.STATUS_PENDING, db.STATUS_RUNNING):
+        payload["phase"] = meta.get("phase", "")
+        payload["progress"] = _as_int(meta.get("progress"))
+        payload["total"] = _as_int(meta.get("total"))
+
     if ingestion == db.STATUS_FAILED:
         payload["status"] = "degraded"
         payload["error"] = meta.get("error", "")

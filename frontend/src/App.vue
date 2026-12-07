@@ -41,6 +41,53 @@ const ingestionFailed = computed(() => ingestion.value === 'failed')
 const emneCount = computed(() => formatCount(health.value?.counts?.emner))
 const udgaaetCount = computed(() => formatCount(health.value?.counts?.udgaar))
 
+// Ingestion progress (ticket 0011). The pipeline records `phase` plus a
+// `progress`/`total` pair in ingestion_meta; /api/health surfaces them while a
+// run is pending or running. Only a phase that reports a real count can drive a
+// determinate bar — the fast phases (fetch, parse, store) keep the sweep.
+// The labels are the Danish copy the user reads, so they live here next to the
+// rest of the gate text, not in the backend.
+const INGESTION_PHASES = {
+  fetch: { label: 'Henter emneplan', counted: false },
+  parse: { label: 'Læser emneplanen', counted: false },
+  embed: { label: 'Beregner vektorer', counted: true },
+  store: { label: 'Gemmer i databasen', counted: false },
+}
+const INGESTION_PHASE_FALLBACK = { label: 'Indlæser emneplanen', counted: false }
+
+const ingestionPhase = computed(() => {
+  const key = health.value?.phase
+  // hasOwn: never let an inherited property name (e.g. "constructor") pick a label.
+  return Object.hasOwn(INGESTION_PHASES, key) ? INGESTION_PHASES[key] : INGESTION_PHASE_FALLBACK
+})
+
+const progressTotal = computed(() => {
+  const total = Number(health.value?.total ?? 0)
+  return Number.isFinite(total) && total > 0 ? Math.round(total) : 0
+})
+const progressDone = computed(() => {
+  const done = Number(health.value?.progress ?? 0)
+  if (!Number.isFinite(done) || done < 0) return 0
+  // A count that overtakes its total would draw a bar past the track.
+  return progressTotal.value ? Math.min(Math.round(done), progressTotal.value) : Math.round(done)
+})
+const isDeterminate = computed(() => progressTotal.value > 0)
+const progressPercent = computed(() =>
+  progressTotal.value ? Math.round((progressDone.value / progressTotal.value) * 100) : 0,
+)
+const progressText = computed(() => {
+  const phase = ingestionPhase.value
+  if (isDeterminate.value && phase.counted) {
+    return `${phase.label} ${formatCount(progressDone.value)} af ${formatCount(progressTotal.value)}…`
+  }
+  return `${phase.label}…`
+})
+// Indeterminate bars have no aria-valuenow, so the spoken label has to say that
+// the duration is unknown; a determinate bar speaks its own count instead.
+const progressValueText = computed(() =>
+  isDeterminate.value ? progressText.value : `${progressText.value} Varigheden kendes ikke.`,
+)
+
 // The plan cannot be queried while ingestion is in flight.
 const inputDisabled = computed(() => isIngesting.value)
 
@@ -143,9 +190,9 @@ onBeforeUnmount(stopPolling)
 
     <!-- Ingestion gate. One block covers both cases where ingestion runs (cold
          start and Genindlæs emneplan), because /api/health reports the same
-         pending/running status for both. The layout is fixed: heading, copy, bar,
-         hint. Ticket 0011 only needs to replace the bar's indeterminate fill with
-         a determinate width. -->
+         pending/running status for both. Layout: heading, copy, phase line, bar,
+         hint. The bar is determinate whenever the backend reports a total
+         (ticket 0011) and falls back to the 0010 sweep for the fast phases. -->
     <section v-if="isIngesting" class="notice notice-loading" role="status" aria-live="polite">
       <p class="notice-title">Emneplanen indlæses</p>
       <p>
@@ -153,15 +200,27 @@ onBeforeUnmount(stopPolling)
         hele planen, og det kan tage op til cirka en halv time; en genindlæsning plejer
         at gå hurtigere.
       </p>
+      <p class="progress-phase">{{ progressText }}</p>
       <div
         class="progress"
+        :class="{ 'progress-determinate': isDeterminate }"
         role="progressbar"
         aria-label="Indlæsning af emneplanen"
-        aria-valuetext="Indlæser — varigheden kendes ikke"
+        :aria-valuemin="isDeterminate ? 0 : undefined"
+        :aria-valuemax="isDeterminate ? progressTotal : undefined"
+        :aria-valuenow="isDeterminate ? progressDone : undefined"
+        :aria-valuetext="progressValueText"
       >
-        <span class="progress-fill"></span>
+        <span
+          class="progress-fill"
+          :style="isDeterminate ? { width: progressPercent + '%' } : undefined"
+        ></span>
       </div>
-      <p>
+      <p v-if="isDeterminate">
+        Fremdriften tælles i antal emner, der er færdigbehandlet. Siden tjekker selv
+        tilstanden, og feltet nedenfor åbner af sig selv, når planen er klar.
+      </p>
+      <p v-else>
         Der findes endnu ingen procentvis fremdrift, så bjælken viser kun, at der arbejdes.
         Siden tjekker selv tilstanden, og feltet nedenfor åbner af sig selv, når planen er klar.
       </p>

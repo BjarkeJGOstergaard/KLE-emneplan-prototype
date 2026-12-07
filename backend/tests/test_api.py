@@ -108,6 +108,72 @@ def test_health_reports_chat_model_in_ollama_mode(client, monkeypatch):
     assert payload["chat_model"] == "gemma3:4b"
 
 
+def test_health_has_no_progress_fields_when_done(client):
+    # A finished run must not leave a half-filled bar in the gate (ticket 0011).
+    payload = client.get("/api/health").json()
+    assert payload["ingestion"] == "done"
+    assert "phase" not in payload
+    assert "progress" not in payload
+    assert "total" not in payload
+
+
+def test_health_reports_progress_while_ingesting(client, monkeypatch):
+    monkeypatch.setattr(
+        db,
+        "read_meta",
+        lambda conn: {
+            "status": "running",
+            "phase": "embed",
+            "progress": "432",
+            "total": "2401",
+        },
+    )
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "ok"
+    assert payload["ingestion"] == "running"
+    assert payload["phase"] == "embed"
+    # Strings in the key/value table, ints on the wire (the gate divides them).
+    assert payload["progress"] == 432
+    assert payload["total"] == 2401
+
+
+def test_health_reports_progress_before_any_stage_reports(client, monkeypatch):
+    # Cold start: pending, no phase yet => the gate falls back to the sweep.
+    monkeypatch.setattr(db, "read_meta", lambda conn: {"status": db.STATUS_PENDING})
+    payload = client.get("/api/health").json()
+    assert payload["ingestion"] == "pending"
+    assert payload["phase"] == ""
+    assert (payload["progress"], payload["total"]) == (0, 0)
+
+
+def test_health_progress_tolerates_garbage_meta(client, monkeypatch):
+    monkeypatch.setattr(
+        db,
+        "read_meta",
+        lambda conn: {"status": "running", "phase": "embed", "progress": "?", "total": "2401"},
+    )
+    payload = client.get("/api/health").json()
+    assert payload["progress"] == 0
+    assert payload["total"] == 2401
+
+
+def test_health_hides_progress_when_ingestion_failed(client, monkeypatch):
+    monkeypatch.setattr(
+        db,
+        "read_meta",
+        lambda conn: {
+            "status": "failed",
+            "error": "boom",
+            "phase": "embed",
+            "progress": "432",
+            "total": "2401",
+        },
+    )
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "degraded"
+    assert "progress" not in payload and "total" not in payload
+
+
 # ---------------------------------------------------------------------------
 # POST /api/suggest — input shapes
 # ---------------------------------------------------------------------------

@@ -57,6 +57,22 @@ FETCH_TIMEOUT_SECONDS = 300.0  # 7.5 MB emneplan from a public API
 EMBED_BATCH_SIZE = 32  # ~54 ms per embedding on CPU; 32 keeps requests short
 EMBED_TIMEOUT_SECONDS = 600.0
 
+# Ingestion progress scheme (ticket 0011). Recorded as three more keys in the
+# `ingestion_meta` key/value table, read by `/api/health` and rendered by the
+# startup gate:
+#   phase     one of PHASE_FETCH / PHASE_PARSE / PHASE_EMBED / PHASE_STORE
+#   progress  how many chunks of the current phase are done
+#   total     how many that phase covers (0 when it has no measurable count)
+# Write frequency: once when the run starts (= reset), once per pipeline stage,
+# and once per embed batch. At EMBED_BATCH_SIZE = 32 that is ~75 progress writes
+# for today's ~2,401 emner — each a 3-row upsert, negligible next to the ~20 s
+# an embed batch takes on CPU. Extending the scheme means adding a phase value
+# here plus a label in the frontend; no schema change is involved.
+PHASE_FETCH = "fetch"
+PHASE_PARSE = "parse"
+PHASE_EMBED = "embed"
+PHASE_STORE = "store"
+
 # Findings: an emne's title carries a "[udgår YYYY]" marker; there is no
 # Historisk/UdgaaetDato field in the fuld documents, so the title is the only
 # signal. Markers appear on 43 emner in the active document.
@@ -446,6 +462,7 @@ def embed_texts(
     timeout: float = EMBED_TIMEOUT_SECONDS,
     log=print,
     client=None,
+    on_batch=None,
 ) -> list[list[float]]:
     """Embed ``texts`` with Ollama's batched ``POST /api/embed``.
 
@@ -453,7 +470,9 @@ def embed_texts(
     measured at ~4 s per request versus ~54 ms per embedding here.
 
     ``client`` may be injected (anything with ``post(url, json=...)``) so the
-    batching logic is unit-testable without a network.
+    batching logic is unit-testable without a network. ``on_batch(done, total)``
+    is called after every completed batch so the caller can record progress
+    (ticket 0011) without the embedder knowing about the database.
     """
     if not texts:
         return []
@@ -488,6 +507,8 @@ def embed_texts(
                 f"[ingest] embed: {len(embeddings)}/{len(texts)} "
                 f"(batch {start // batch_size + 1})"
             )
+            if on_batch is not None:
+                on_batch(len(embeddings), len(texts))
     finally:
         if own_client:
             http.close()
@@ -564,6 +585,18 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def write_progress(conn, *, phase: str, progress: int = 0, total: int = 0, log=print) -> None:
+    """Record ``phase``/``progress``/``total`` in ``ingestion_meta``; never raises.
+
+    Progress is a UI nicety (ticket 0011, ADR-0006): a failed meta write must not
+    abort a multi-minute ingestion, so it is logged and swallowed.
+    """
+    try:
+        db.write_meta(conn, {"phase": phase, "progress": progress, "total": total})
+    except Exception as exc:  # noqa: BLE001 - progress must never break ingestion
+        log(f"[ingest] progress write failed (continuing): {type(exc).__name__}: {exc}")
+
+
 def run_ingestion(*, force: bool = False, refresh: bool = False, log=print) -> int:
     """Fetch, parse, chunk, embed and store. Returns 0 on success, 1 on failure.
 
@@ -592,13 +625,26 @@ def run_ingestion(*, force: bool = False, refresh: bool = False, log=print) -> i
             )
             return 0
 
-        db.write_meta(conn, {"status": db.STATUS_RUNNING, "started_at": _utc_now(), "error": ""})
+        db.write_meta(
+            conn,
+            {
+                "status": db.STATUS_RUNNING,
+                "started_at": _utc_now(),
+                "error": "",
+                # Reset a previous run's counters so /api/health cannot show a
+                # stale bar in the seconds before the first stage reports.
+                "phase": PHASE_FETCH,
+                "progress": 0,
+                "total": 0,
+            },
+        )
 
         emneplan_xml = fetch_xml(emneplan_url, cache_dir / "emneplan.xml", refresh=refresh, log=log)
         facetter_xml = fetch_xml(
             facetter_url, cache_dir / "handlingsfacetter.xml", refresh=refresh, log=log
         )
 
+        write_progress(conn, phase=PHASE_PARSE, log=log)
         emner, udgivelsesdato = parse_emneplan(emneplan_xml)
         facet_index = parse_handlingsfacetter(facetter_xml)
         log(
@@ -619,14 +665,23 @@ def run_ingestion(*, force: bool = False, refresh: bool = False, log=print) -> i
             f"{sum(len(c.retskildereferencer) for c in chunks)} retskildereferencer"
         )
 
+        # The embed loop is the slow part (~20 s per batch on CPU), so it is the
+        # phase whose progress the gate can actually watch advance.
+        write_progress(conn, phase=PHASE_EMBED, progress=0, total=len(chunks), log=log)
         log(f"[ingest] embed: {len(chunks)} texts via {embed_model} at {ollama_host}")
         embeddings = embed_texts(
             [chunk.embedded_text for chunk in chunks],
             ollama_host=ollama_host,
             model=embed_model,
             log=log,
+            on_batch=lambda done, total: write_progress(
+                conn, phase=PHASE_EMBED, progress=done, total=total, log=log
+            ),
         )
 
+        write_progress(
+            conn, phase=PHASE_STORE, progress=len(chunks), total=len(chunks), log=log
+        )
         stored = store_chunks(conn, chunks, embeddings, log=log)
 
         db.write_meta(
