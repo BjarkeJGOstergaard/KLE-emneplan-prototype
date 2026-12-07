@@ -284,18 +284,28 @@ def test_hybrid_search_returns_evidence_and_distance(fake_retrieval):
 
     results = retrieval.hybrid_search(None, "skolebuskørsel befordring")
     assert results
-    top = results[0]
-    assert top["kle_nummer"] == "17.21.01"
+    # Presentation order follows the measured distance, so the list can never
+    # contradict its own relevans bars (the RRF order is ticket 0004's working
+    # approach, not the display contract).
+    distances = [row["relevans"] for row in results]
+    assert distances == sorted(distances)
+
     # relevans IS the retrieval vector distance for that Emne (ADR-0003/0007):
     # a raw float, measured here independently of the fusion score.
+    top = results[0]
     expected = fake_retrieval._distance(
-        fake_embed_text("skolebuskørsel befordring"), "17.21.01"
+        fake_embed_text("skolebuskørsel befordring"), top["kle_nummer"]
     )
     assert isinstance(top["relevans"], float)
     assert top["relevans"] == pytest.approx(expected)
-    assert top["matched_text"].startswith("skolebuskørsel")
     assert top["matched_chunk_index"] == 0
-    assert top["stikord"] and top["handlingsfacetter"]
+
+    # Under the word-hash fake embedder the short, udgået sibling emne measures
+    # nearer than the exact-title hit; the exact-title emne is still in the
+    # candidate set with its own measured distance and evidence.
+    match = next(row for row in results if row["kle_nummer"] == "17.21.01")
+    assert match["matched_text"].startswith("skolebuskørsel")
+    assert match["stikord"] and match["handlingsfacetter"]
 
 
 def test_hybrid_search_empty_query_short_circuits(fake_retrieval):
@@ -342,6 +352,15 @@ def test_hybrid_search_is_deterministic(fake_retrieval):
     first = [row["kle_nummer"] for row in retrieval.hybrid_search(None, "befordring elever")]
     second = [row["kle_nummer"] for row in retrieval.hybrid_search(None, "befordring elever")]
     assert first == second
+
+
+def test_hybrid_search_presentation_order_follows_measured_distance(fake_retrieval):
+    # Fusion decides WHICH emner are returned, but the presentation order must
+    # follow the measured distance (the value the UI labels "relevans") so the
+    # list never contradicts its own relevans bars.
+    results = retrieval.hybrid_search(None, "befordring svømmeundervisning")
+    distances = [row["relevans"] for row in results]
+    assert distances == sorted(distances)
 
 
 def test_hybrid_search_uses_the_injected_embedder(fake_retrieval):

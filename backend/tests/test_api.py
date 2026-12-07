@@ -120,24 +120,30 @@ def test_suggest_json_text_in_off_mode(client):
     assert "notice" not in payload
 
     top = payload["suggestions"][0]
-    assert top["kle_nummer"] == "17.21.01"
-    assert top["emne_titel"] == "Skolebuskørsel"
-    assert top["hovedgruppe_nr"] == "17"
-    assert top["gruppe_nr"] == "17.21"
+    # Presentation order follows the measured distance (ADR-0003/0007): the
+    # first suggestion IS the nearest, so the list never contradicts its bars.
+    relevanser = [item["relevans"] for item in payload["suggestions"]]
+    assert relevanser == sorted(relevanser)
     assert isinstance(top["relevans"], float)
-    assert top["udgaar"] is False
     # No LLM in off mode: no reasoning anywhere, but evidence is always there.
     assert all(item["begrundelse"] is None for item in payload["suggestions"])
     assert all(item["handlingsfacet"] is None for item in payload["suggestions"])
-    assert set(top["evidence"]) == {
+
+    # The exact-title hit keeps its full shape wherever the distance puts it.
+    hit = next(item for item in payload["suggestions"] if item["kle_nummer"] == "17.21.01")
+    assert hit["emne_titel"] == "Skolebuskørsel"
+    assert hit["hovedgruppe_nr"] == "17"
+    assert hit["gruppe_nr"] == "17.21"
+    assert hit["udgaar"] is False
+    assert set(hit["evidence"]) == {
         "vejledning",
         "stikord",
         "handlingsfacetter",
         "retskildereferencer",
         "matched_text",
     }
-    assert top["evidence"]["stikord"]
-    assert top["evidence"]["matched_text"]
+    assert hit["evidence"]["stikord"]
+    assert hit["evidence"]["matched_text"]
 
 
 def test_suggest_keeps_udgaar_emner_flagged_not_hidden(client):
@@ -154,7 +160,10 @@ def test_suggest_accepts_raw_text_body(client):
         headers={"Content-Type": "text/plain"},
     )
     assert response.status_code == 200
-    assert response.json()["suggestions"][0]["kle_nummer"] == "17.21.01"
+    payload = response.json()
+    assert "17.21.01" in [item["kle_nummer"] for item in payload["suggestions"]]
+    relevanser = [item["relevans"] for item in payload["suggestions"]]
+    assert relevanser == sorted(relevanser)
 
 
 def test_suggest_accepts_txt_upload(client):
@@ -165,7 +174,9 @@ def test_suggest_accepts_txt_upload(client):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["filename"] == "sag.txt"
-    assert payload["suggestions"][0]["kle_nummer"] == "17.21.01"
+    assert "17.21.01" in [item["kle_nummer"] for item in payload["suggestions"]]
+    relevanser = [item["relevans"] for item in payload["suggestions"]]
+    assert relevanser == sorted(relevanser)
 
 
 def test_suggest_accepts_pdf_upload(client):
@@ -174,7 +185,10 @@ def test_suggest_accepts_pdf_upload(client):
         "/api/suggest", files={"file": ("sag.pdf", pdf, "application/pdf")}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["suggestions"][0]["kle_nummer"] == "17.21.01"
+    payload = response.json()
+    assert "17.21.01" in [item["kle_nummer"] for item in payload["suggestions"]]
+    relevanser = [item["relevans"] for item in payload["suggestions"]]
+    assert relevanser == sorted(relevanser)
 
 
 def test_suggest_rejects_too_short_text(client):
@@ -383,10 +397,14 @@ def test_search_ranks_hybrid_results_with_relevans(client):
     payload = client.get("/api/search", params={"q": "skolebuskørsel befordring"}).json()
     assert payload["query"] == "skolebuskørsel befordring"
     assert payload["results"]
-    top = payload["results"][0]
-    assert top["kle_nummer"] == "17.21.01"
-    assert isinstance(top["relevans"], float)
-    assert top["emne_titel"] == "Skolebuskørsel"
+    # Presentation order follows the measured distance, so the first result IS
+    # the nearest and the list never contradicts its relevans bars.
+    relevanser = [row["relevans"] for row in payload["results"]]
+    assert relevanser == sorted(relevanser)
+    assert isinstance(payload["results"][0]["relevans"], float)
+    # The exact-title hit stays in the candidate set wherever the distance puts it.
+    hit = next(row for row in payload["results"] if row["kle_nummer"] == "17.21.01")
+    assert hit["emne_titel"] == "Skolebuskørsel"
 
 
 def test_search_is_deterministic_and_never_calls_an_llm(client, monkeypatch):

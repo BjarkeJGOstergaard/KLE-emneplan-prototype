@@ -651,6 +651,16 @@ def hybrid_search(
             vector_rows.setdefault(nr, row)
             distances[nr] = row["distance"]
 
+    # --- presentation order follows the measured distance ---
+    # Fusion decides WHICH emner make the cut; the measured distance (the value
+    # the UI labels "relevans") orders them, so the list can never contradict
+    # its own relevans bars. The RRF order is a working approach, not a hard
+    # rule (ticket 0004 caveat).
+    ordered = sorted(
+        (nr for nr in fused if nr in distances),
+        key=lambda nr: (distances[nr], nr),
+    )
+
     # --- which query chunk matched each Emne best (evidence) ---
     best_chunk: dict[str, tuple[float, int]] = {}
     for index, per_query in enumerate(best_by_query):
@@ -662,7 +672,7 @@ def hybrid_search(
     terms = keyword_terms(query_text)
 
     results: list[dict[str, Any]] = []
-    for nr in fused:
+    for nr in ordered:
         row = vector_rows.get(nr)
         if row is None:  # pragma: no cover - fused sets come from these rows
             continue
