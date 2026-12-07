@@ -2,8 +2,9 @@
 
 Micro-webapp that helps municipal employees find the correct KLE number for a case or document.
 
-**Status: skeleton** — repository structure only (Work Package 1). No ingestion, retrieval, or
-suggestion logic yet; the API serves a health endpoint and the frontend a placeholder page.
+**Status: complete prototype pipeline** — ingestion (WP2), the six-endpoint API (WP3) and the
+Vue UI are in place. Retrieval is hybrid (pgvector + keyword) with optional LLM selection; the
+default `off` mode is fully local and key-free (ADR-0007).
 
 ## Run
 
@@ -17,16 +18,55 @@ First startup runs ingestion (fetch → parse → embed → store) and pulls the
 it is slow on purpose. Subsequent starts reuse the volume.
 
 Endpoints: open the app at <http://localhost:8080>, check <http://localhost:8000/api/health>.
+Interactive API docs: <http://localhost:8000/docs>.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | startup gate: ingestion status, counts, active AI mode |
+| `POST /api/suggest` | document (`.txt`/`.pdf` upload) or text → ranked suggestions |
+| `GET /api/hierarchy` | full browse tree (numbers, titles, `udgaar` flags) |
+| `GET /api/emner/{nr}` | one emne's details (vejledning, stikord, facetter, retskilder) |
+| `GET /api/search?q=` | deterministic hybrid search, never calls an LLM |
+| `POST /api/reindex` | background re-ingestion; progress via `/api/health` |
 
 Refresh the KLE data: delete the `db-data` volume and restart, or call `POST /api/reindex`.
+
+## Tests
+
+```bash
+cd backend && python -m pytest -q     # ~150 tests, offline, well under 5 s
+```
+
+The suite needs no Postgres, no Ollama and no API key:
+
+- **pure functions** — parsers, chunk builder, distance aggregation, RRF fusion, filter SQL,
+  the browse-tree fold, LLM JSON parsing/validation;
+- **API-level tests** — the whole HTTP surface through `TestClient` with a fake 1024-dim embedder
+  and an in-memory store standing in for the SQL layer, in AI-off mode (ticket 0001, option b).
+
+### Known limitations ("kendte begrænsninger")
+
+Not covered by the automated suite, verified manually with `docker compose` (ticket 0001,
+option c — deliberately out of scope):
+
+- the SQL text itself (pgvector `<->` operators, the `ILIKE` keyword subquery, psycopg's jsonb
+  decoding) and the real `bge-m3` embeddings;
+- PDFs that are scanned images (no OCR — only layered text is extracted);
+- live `openai` mode (a real key/model round-trip); the provider code path is tested with a fake
+  HTTP client instead.
 
 ## Layout
 
 ```
 frontend/        Vue 3 + Vite SPA (served on :8080)
 backend/         FastAPI app
-  main.py        endpoints
+  main.py        the six endpoints (health, suggest, hierarchy, emner, search, reindex)
+  retrieval.py   shared hybrid retrieval (vector + keyword + RRF), all read paths
+  llm.py         optional chat step: ollama / openai, strict JSON contract (ticket 0005)
+  db.py          schema + connection helpers (one row per emne)
   entrypoint.sh  first-startup ingestion gate
+  scripts/ingest_kle.py
+  tests/         offline unit + API tests (fake embedder, in-memory store)
 documents/       case text and recorded reference findings (read-only source material)
 docs/adr/        architecture decision records
 docs/tickets/    deferred decisions that must not be forgotten

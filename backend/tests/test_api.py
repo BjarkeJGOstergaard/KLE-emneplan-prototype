@@ -1,0 +1,465 @@
+"""API-level tests: the six endpoints through FastAPI's TestClient (ticket 0001 b).
+
+The whole HTTP surface runs offline: ``conftest.py`` substitutes the fake
+embedder and an in-memory store for the SQL layer, and AI mode defaults to
+``off`` so no LLM, key or network is involved. What this proves is the wiring —
+request parsing, provider forking, response shapes, fallbacks, status codes.
+
+What it does NOT prove: the SQL text (pgvector operators, ILIKE subquery, jsonb
+decoding) and the real bge-m3 embeddings. Those are verified manually against
+``docker compose`` (README: "Kendte begrænsninger"), per ticket 0001's decision
+to keep integration testing out of the suite.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+
+import db
+import llm
+import main as main_module
+
+SUGGEST_TEXT = "Klage over skolebuskørsel og befordring af elever i indskolingen"
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def make_pdf(text: str) -> bytes:
+    """Build a minimal one-page PDF with a single text object (no dependencies)."""
+    content = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content
+        + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref_offset = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode() + b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_offset}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+def suggest(client, text=SUGGEST_TEXT):
+    response = client.post("/api/suggest", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# ---------------------------------------------------------------------------
+# GET /api/health
+# ---------------------------------------------------------------------------
+
+
+def test_health_reports_gate_payload(client):
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "ok"
+    assert payload["ingestion"] == "done"
+    assert payload["counts"] == {"emner": 4, "udgaar": 1}
+    assert payload["udgivelsesdato"] == "2026-11-01"
+    assert payload["llm_provider"] == "off"
+    assert payload["embed_model"]
+    assert payload["chat_model"] == ""  # no chat model in off mode
+    assert payload["reindex_running"] is False
+
+
+def test_health_degrades_on_failed_ingestion(client, fake_db, monkeypatch):
+    monkeypatch.setattr(
+        db, "read_meta", lambda conn: {"status": "failed", "error": "boom"}
+    )
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "degraded"
+    assert payload["ingestion"] == "failed"
+    assert payload["error"] == "boom"
+
+
+def test_health_degrades_when_database_is_down(client, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(db, "connect", boom)
+    response = client.get("/api/health")
+    assert response.status_code == 200  # the gate must stay pollable
+    payload = response.json()
+    assert payload["status"] == "degraded"
+    assert payload["ingestion"] == "unknown"
+
+
+def test_health_reports_chat_model_in_ollama_mode(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    payload = client.get("/api/health").json()
+    assert payload["llm_provider"] == "ollama"
+    assert payload["chat_model"] == "gemma3:4b"
+
+
+# ---------------------------------------------------------------------------
+# POST /api/suggest — input shapes
+# ---------------------------------------------------------------------------
+
+
+def test_suggest_json_text_in_off_mode(client):
+    payload = suggest(client)
+    assert payload["mode"] == "off"
+    assert payload["suggestions"]
+    assert "notice" not in payload
+
+    top = payload["suggestions"][0]
+    assert top["kle_nummer"] == "17.21.01"
+    assert top["emne_titel"] == "Skolebuskørsel"
+    assert top["hovedgruppe_nr"] == "17"
+    assert top["gruppe_nr"] == "17.21"
+    assert isinstance(top["relevans"], float)
+    assert top["udgaar"] is False
+    # No LLM in off mode: no reasoning anywhere, but evidence is always there.
+    assert all(item["begrundelse"] is None for item in payload["suggestions"])
+    assert all(item["handlingsfacet"] is None for item in payload["suggestions"])
+    assert set(top["evidence"]) == {
+        "vejledning",
+        "stikord",
+        "handlingsfacetter",
+        "retskildereferencer",
+        "matched_text",
+    }
+    assert top["evidence"]["stikord"]
+    assert top["evidence"]["matched_text"]
+
+
+def test_suggest_keeps_udgaar_emner_flagged_not_hidden(client):
+    payload = suggest(client, "befordring til svømmeundervisning")
+    flagged = [item for item in payload["suggestions"] if item["udgaar"]]
+    assert flagged, "udgåede emner must stay visible and flagged (Q9)"
+    assert any(item["kle_nummer"] == "17.21.02" for item in payload["suggestions"])
+
+
+def test_suggest_accepts_raw_text_body(client):
+    response = client.post(
+        "/api/suggest",
+        content=SUGGEST_TEXT.encode("utf-8"),
+        headers={"Content-Type": "text/plain"},
+    )
+    assert response.status_code == 200
+    assert response.json()["suggestions"][0]["kle_nummer"] == "17.21.01"
+
+
+def test_suggest_accepts_txt_upload(client):
+    response = client.post(
+        "/api/suggest",
+        files={"file": ("sag.txt", SUGGEST_TEXT.encode("utf-8"), "text/plain")},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["filename"] == "sag.txt"
+    assert payload["suggestions"][0]["kle_nummer"] == "17.21.01"
+
+
+def test_suggest_accepts_pdf_upload(client):
+    pdf = make_pdf("Klage over skolebuskoersel og befordring af elever")
+    response = client.post(
+        "/api/suggest", files={"file": ("sag.pdf", pdf, "application/pdf")}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["suggestions"][0]["kle_nummer"] == "17.21.01"
+
+
+def test_suggest_rejects_too_short_text(client):
+    response = client.post("/api/suggest", json={"text": "kort"})
+    # 422 (not 400) so the frontend can show its own Danish copy for the case.
+    assert response.status_code == 422
+    assert "Not enough text" in response.json()["detail"]
+
+
+def test_suggest_rejects_unsupported_upload(client):
+    response = client.post(
+        "/api/suggest", files={"file": ("sag.docx", b"whatever", "application/msword")}
+    )
+    assert response.status_code == 415
+    assert "Unsupported file type" in response.json()["detail"]
+
+
+def test_suggest_rejects_malformed_json(client):
+    response = client.post(
+        "/api/suggest", content=b"{not json", headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 422
+
+
+def test_suggest_requires_a_file_on_multipart(client):
+    response = client.post("/api/suggest", files={"other": ("x.txt", b"abc", "text/plain")})
+    assert response.status_code == 422
+
+
+def test_suggest_reports_database_outage_as_503(client, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(db, "connect", boom)
+    response = client.post("/api/suggest", json={"text": SUGGEST_TEXT})
+    assert response.status_code == 503
+
+
+# ---------------------------------------------------------------------------
+# POST /api/suggest — provider forking (ADR-0007)
+# ---------------------------------------------------------------------------
+
+
+def test_suggest_ollama_mode_uses_llm_order_but_retrieval_relevans(client, monkeypatch):
+    off_mode = {
+        item["kle_nummer"]: item["relevans"] for item in suggest(client)["suggestions"]
+    }
+
+    answer = json.dumps(
+        [
+            {
+                "kle_nummer": "17.22.01",
+                "handlingsfacet": "Ø34",
+                "begrundelse": "Dokumentet handler om budget og regnskab.",
+            },
+            {
+                "kle_nummer": "17.21.01",
+                "handlingsfacet": "A26",
+                "begrundelse": "Dokumentet handler om skolebuskørsel.",
+            },
+        ]
+    )
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(llm, "chat_ollama", lambda messages, **kwargs: answer)
+
+    payload = suggest(client)
+    assert payload["mode"] == "ollama"
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == [
+        "17.22.01",
+        "17.21.01",
+    ]
+    assert payload["suggestions"][0]["handlingsfacet"] == "Ø34"
+    assert payload["suggestions"][0]["begrundelse"].startswith("Dokumentet")
+    # relevans is still the retrieval distance — the LLM never supplies a number.
+    for item in payload["suggestions"]:
+        assert item["relevans"] == off_mode[item["kle_nummer"]]
+
+
+def test_suggest_llm_nulls_a_facet_the_emne_does_not_have(client, monkeypatch):
+    answer = json.dumps(
+        [{"kle_nummer": "17.22.01", "handlingsfacet": "A26", "begrundelse": "Budget."}]
+    )
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(llm, "chat_ollama", lambda messages, **kwargs: answer)
+
+    payload = suggest(client)
+    assert payload["suggestions"][0]["handlingsfacet"] is None
+
+
+def test_suggest_llm_failure_falls_back_to_retrieval_with_a_notice(client, monkeypatch):
+    baseline = [item["kle_nummer"] for item in suggest(client)["suggestions"]]
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: "Det kan jeg ikke svare på."
+    )
+
+    payload = suggest(client)
+    assert payload["mode"] == "ollama"  # the configured mode is still reported
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == baseline
+    assert all(item["begrundelse"] is None for item in payload["suggestions"])
+    assert "notice" in payload
+
+
+def test_suggest_llm_invented_numbers_are_dropped_and_fall_back(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm,
+        "chat_ollama",
+        lambda messages, **kwargs: '[{"kle_nummer": "99.99.99", "begrundelse": "?"}]',
+    )
+    payload = suggest(client)
+    numbers = [item["kle_nummer"] for item in payload["suggestions"]]
+    assert "99.99.99" not in numbers
+    assert "notice" in payload
+
+
+def test_suggest_openai_mode_without_key_degrades_instead_of_crashing(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    payload = suggest(client)
+    assert payload["mode"] == "openai"
+    assert payload["suggestions"]  # retrieval results still served
+    assert "notice" in payload
+
+
+def test_suggest_openai_mode_uses_the_llm(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    captured = {}
+
+    def fake_chat_openai(messages, **kwargs):
+        captured["called"] = True
+        return '[{"kle_nummer": "17.21.01", "handlingsfacet": null, "begrundelse": "Skolebus."}]'
+
+    monkeypatch.setattr(llm, "chat_openai", fake_chat_openai)
+    payload = suggest(client)
+    assert captured["called"] is True
+    assert payload["mode"] == "openai"
+    assert payload["suggestions"][0]["begrundelse"] == "Skolebus."
+
+
+def test_suggest_off_mode_never_calls_an_llm(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("off mode must not call an LLM")
+
+    monkeypatch.setattr(llm, "chat_ollama", forbidden)
+    monkeypatch.setattr(llm, "chat_openai", forbidden)
+    assert suggest(client)["mode"] == "off"
+
+
+# ---------------------------------------------------------------------------
+# GET /api/hierarchy
+# ---------------------------------------------------------------------------
+
+
+def test_hierarchy_returns_the_lean_tree(client):
+    tree = client.get("/api/hierarchy").json()
+    assert [hg["nr"] for hg in tree["hovedgrupper"]] == ["00", "17"]
+    folkeskole = next(hg for hg in tree["hovedgrupper"] if hg["nr"] == "17")
+    assert folkeskole["titel"] == "Folkeskoleundervisning"
+    assert [gruppe["nr"] for gruppe in folkeskole["grupper"]] == ["17.21", "17.22"]
+    emner = folkeskole["grupper"][0]["emner"]
+    assert [emne["nr"] for emne in emner] == ["17.21.01", "17.21.02"]
+    assert set(emner[0]) == {"nr", "titel", "udgaar"}
+    assert emner[1]["udgaar"] is True
+
+
+def test_hierarchy_never_contains_embeddings_or_vejledning(client):
+    body = client.get("/api/hierarchy").text
+    assert "embedding" not in body
+    assert "vejledning" not in body
+
+
+# ---------------------------------------------------------------------------
+# GET /api/emner/{nr}
+# ---------------------------------------------------------------------------
+
+
+def test_emne_details(client):
+    payload = client.get("/api/emner/17.21.01").json()
+    assert payload["kle_nummer"] == "17.21.01"
+    assert payload["emne_titel"] == "Skolebuskørsel"
+    assert payload["hovedgruppe_titel"] == "Folkeskoleundervisning"
+    assert payload["gruppe_titel"] == "Befordring af elever"
+    assert payload["vejledning"].startswith("Emnet dækker bl.a. sager om")
+    assert payload["stikord"] == ["skolebus, befordring", "Skolebuskørsel [=Emne]"]
+    assert payload["handlingsfacetter"] == [{"nr": "A26", "titel": "Procedurer mv."}]
+    assert payload["retskildereferencer"][0]["titel"] == "Lov om folkeskolen"
+    assert payload["udgaar"] is False
+
+
+def test_emne_details_404_for_unknown_number(client):
+    response = client.get("/api/emner/99.99.99")
+    assert response.status_code == 404
+    assert "Unknown KLE number" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# GET /api/search
+# ---------------------------------------------------------------------------
+
+
+def test_search_ranks_hybrid_results_with_relevans(client):
+    payload = client.get("/api/search", params={"q": "skolebuskørsel befordring"}).json()
+    assert payload["query"] == "skolebuskørsel befordring"
+    assert payload["results"]
+    top = payload["results"][0]
+    assert top["kle_nummer"] == "17.21.01"
+    assert isinstance(top["relevans"], float)
+    assert top["emne_titel"] == "Skolebuskørsel"
+
+
+def test_search_is_deterministic_and_never_calls_an_llm(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("search must be deterministic, no LLM")
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(llm, "chat_ollama", forbidden)
+    first = client.get("/api/search", params={"q": "befordring elever"}).json()
+    second = client.get("/api/search", params={"q": "befordring elever"}).json()
+    assert first == second
+
+
+def test_search_requires_a_query(client):
+    assert client.get("/api/search").status_code == 422
+    assert client.get("/api/search", params={"q": ""}).status_code == 422
+
+
+def test_search_respects_limit(client):
+    payload = client.get("/api/search", params={"q": "befordring", "limit": 1}).json()
+    assert len(payload["results"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# POST /api/reindex
+# ---------------------------------------------------------------------------
+
+
+def test_reindex_starts_a_background_thread(client, monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking_run():
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(main_module, "_reindex_thread", None)
+    monkeypatch.setattr(main_module, "run_reindex", blocking_run)
+
+    try:
+        assert client.post("/api/reindex").json() == {"accepted": True}
+        assert started.wait(5)
+        assert client.get("/api/health").json()["reindex_running"] is True
+        # Second call while the first is running is a conflict, not a second run.
+        assert client.post("/api/reindex").status_code == 409
+    finally:
+        release.set()
+        thread = main_module._reindex_thread
+        if thread is not None:
+            thread.join(5)
+
+
+def test_reindex_conflicts_with_an_ingestion_started_elsewhere(client, fake_db, monkeypatch):
+    monkeypatch.setattr(main_module, "_reindex_thread", None)
+    fake_db.meta["status"] = db.STATUS_RUNNING
+    response = client.post("/api/reindex")
+    assert response.status_code == 409
+    assert "already running" in response.json()["detail"]
+
+
+def test_run_reindex_forces_a_full_reingestion(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        main_module.ingest_kle, "run_ingestion", lambda **kwargs: calls.append(kwargs) or 0
+    )
+    main_module.run_reindex()
+    assert calls == [{"force": True}]
+
+
+def test_run_reindex_swallows_ingestion_crashes(monkeypatch):
+    # run_ingestion records failures in ingestion_meta; the thread must not die loudly.
+    def boom(**kwargs):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(main_module.ingest_kle, "run_ingestion", boom)
+    main_module.run_reindex()  # must not raise

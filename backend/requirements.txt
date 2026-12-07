@@ -5,6 +5,10 @@ uvicorn[standard]>=0.32
 psycopg[binary]>=3.2
 # httpx is both the KLE XML fetcher (ADR-0002) and the TestClient transport.
 httpx>=0.27
+# PDF text extraction for POST /api/suggest uploads (WBS 3).
+pypdf>=5.0
+# Starlette's multipart parser: required for the file-upload form on /api/suggest.
+python-multipart>=0.0.9
 
 # --- test tooling (not needed at runtime) ---
 pytest>=8.2
