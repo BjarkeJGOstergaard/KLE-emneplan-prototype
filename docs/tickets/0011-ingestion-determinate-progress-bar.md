@@ -2,7 +2,11 @@
 
 # Ticket 0011: Ingestion determinate progress bar
 
-**Status:** Open — ready-for-agent (2026-12-07)
+**Status:** Open — implemented and deployed 2026-12-07 (commit `bf8ec7a`), all offline acceptance boxes met; only the live reindex demo remains (Bjark must approve it: it disables the site for ~25–30 min).
+
+## Implementation record
+
+Meta keys (recorded in the ingestion script): `phase` (`fetch|parse|embed|store`), `progress` (chunks of the current phase done), `total` (0 = no measurable count → the gate falls back to the 0010 sweep). Write frequency: once at run start (resets stale counters), once per stage, once per embed batch via `embed_texts(on_batch=...)` — ~75 three-row upserts for 2,401 emner, through a `write_progress()` that logs and swallows failures so progress can never abort a run (proven by a test). `/api/health` exposes the fields only while pending/running. 162 offline tests pass; `npm run build` passes.
 **Map:** [Build-readiness map](0000-build-readiness-map.md)
 
 ## Question

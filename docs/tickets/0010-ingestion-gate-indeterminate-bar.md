@@ -2,7 +2,7 @@
 
 # Ticket 0010: Ingestion-gate indeterminate loading bar
 
-**Status:** Open — ready-for-agent (2026-12-07)
+**Status:** Open — implemented 2026-12-07 (commit `31ce193` + review fix `8ea88f3`), deployed; the live-demo box below is the only thing left. A determinate upgrade already exists (0011), so the sensible demo is the 0011 reindex run, which exercises this gate's fallback states too.
 **Map:** [Build-readiness map](0000-build-readiness-map.md)
 
 ## Question

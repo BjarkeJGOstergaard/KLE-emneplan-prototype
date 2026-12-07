@@ -2,7 +2,11 @@
 
 # Ticket 0009: Hierarchy-tree depth hues in Gennemse
 
-**Status:** Open — ready-for-agent (2026-12-07)
+**Status:** Closed — implemented and verified 2026-12-07 (delegated build session)
+
+## Resolution (verified, not assumed)
+
+**Treatment:** depth is coded by a single muted **navy → teal → steel ramp** (CSS custom properties on `.tree`), reinforced by depth-only weight/indent/chip cues — Hovedgruppe rows 600 weight with a 3px navy rail and solid navy chip; Gruppe rows 500 weight, indented, 2px teal rail, tinted chip; Emne rows lightest chip at default weight. One hue stepping in lightness carries the ordinal tree structure; three unrelated hues would read as categories. Pure structural CSS in the existing stylesheet — no markup, component or dependency changes, so the Set-driven lazy render and expandTo (incl. the scroll-into-view fix) are bit-for-bit unchanged. Colour encodes hierarchy depth only (ADR-0006); the "Udgået" badge, strikethrough and selected highlight are untouched. Implemented as commit `c8c7af0`; `npm run build` passes; deployed in the frontend image.
 **Map:** [Build-readiness map](0000-build-readiness-map.md)
 
 ## Question
