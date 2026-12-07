@@ -771,6 +771,68 @@ input:disabled {
   text-decoration: line-through;
 }
 
+/* ---------- Gennemse: tree depth coding (ticket 0009) ----------
+   Depth is the only thing colour codes here (ADR-0006): colour never encodes
+   relevance and never udgået-status — the "Udgået" badge, the strikethrough
+   and the selected-emne fill are left exactly as they were. One muted
+   navy → teal → steel ramp, darkening with height in the tree, reinforced by
+   weight, indent and chip fill so `17`, `17.21` and `17.21.06` never read as
+   a flat list. Selectors are structural, so markup and the lazy render of
+   children (details opened from the component's Sets) are untouched. */
+.tree {
+  --tree-depth-1-ink: #22405a;
+  --tree-depth-1-fill: #d8e3ee;
+  --tree-depth-2-ink: #2f6270;
+  --tree-depth-2-fill: #e3eef1;
+  --tree-depth-3-ink: #5c7480;
+  --tree-depth-3-fill: #f2f6f8;
+}
+
+/* Depth 1 — Hovedgruppe */
+.tree > details > summary {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tree-depth-1-ink);
+  padding-left: 8px;
+  border-left: 3px solid var(--tree-depth-1-ink);
+  margin: 3px 0 1px;
+}
+
+.tree > details > summary > .kle {
+  color: #fff;
+  background: var(--tree-depth-1-ink);
+  border-color: var(--tree-depth-1-ink);
+}
+
+/* Depth 2 — Gruppe */
+.tree details details > summary {
+  font-weight: 500;
+  color: var(--tree-depth-2-ink);
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--tree-depth-2-ink);
+}
+
+.tree details details > summary > .kle {
+  color: var(--tree-depth-2-ink);
+  background: var(--tree-depth-2-fill);
+  border-color: var(--tree-depth-2-ink);
+}
+
+/* Depth 3 — Emne */
+.emne-btn .kle {
+  color: var(--tree-depth-3-ink);
+  background: var(--tree-depth-3-fill);
+  border-color: var(--line);
+}
+
+/* Udgået emner keep their existing dimmed look, chip included. */
+.emne-btn.udgaet .kle {
+  color: #9a9a9a;
+  background: var(--fill);
+  border-color: var(--line);
+}
+
 .tree-note {
   font-size: 12.5px;
   color: var(--muted);
