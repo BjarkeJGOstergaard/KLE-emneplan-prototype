@@ -1,14 +1,16 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { suggest, describeError } from '../api'
-import { modeLabel, modeShort, modeSub } from '../lib/modes'
-import { normaliseSuggestions } from '../lib/shape'
+import { isAiMode, modeLabel, modeShort, modeSub } from '../lib/modes'
+import { normaliseSuggestResponse } from '../lib/shape'
 import { toBarWidths } from '../lib/relevance'
 import DocumentInput from '../components/DocumentInput.vue'
 import SuggestionCard from '../components/SuggestionCard.vue'
 
-// Feature 1: document → ranked KLE suggestions. The view holds no knowledge of
-// the AI mode beyond passing it to the cards for their reasoning state.
+// Feature 1: document → ranked KLE suggestions. The list is always the
+// retrieval top-k in every mode (ADR-0009); the LLM only annotates. The view
+// additionally shows the raw retrieval ("Rå genfinding") whenever an AI mode
+// annotated the list, so the user always sees what the search itself found.
 const props = defineProps({
   mode: { type: String, default: 'off' },
   inputDisabled: { type: Boolean, default: false },
@@ -21,8 +23,23 @@ const loading = ref(false)
 const error = ref('')
 const hasRun = ref(false)
 
+// What the last run actually used (backend mode + any degradation notice).
+// The mode banner shows the run's mode once there is one, else /api/health's.
+const runMode = ref('')
+const notice = ref('')
+const showRawRetrieval = ref(false)
+
+const displayMode = computed(() => runMode.value || props.mode)
+
 // Relevans is normalised across the current result set: shortest distance = widest bar.
 const barWidths = computed(() => toBarWidths(suggestions.value))
+
+// Rå genfinding shows the measured distance as a number (comma decimal, Danish UI).
+function formatDistance(relevans) {
+  return relevans === null || relevans === undefined
+    ? '—'
+    : relevans.toFixed(3).replace('.', ',')
+}
 
 async function runSuggest({ text, file }) {
   if (loading.value) return
@@ -30,10 +47,16 @@ async function runSuggest({ text, file }) {
   error.value = ''
   try {
     const payload = await suggest({ text, file })
-    suggestions.value = normaliseSuggestions(payload)
+    const result = normaliseSuggestResponse(payload)
+    suggestions.value = result.suggestions
+    runMode.value = result.mode
+    notice.value = result.notice
+    showRawRetrieval.value = false
     hasRun.value = true
   } catch (err) {
     suggestions.value = []
+    runMode.value = ''
+    notice.value = ''
     error.value = describeError(err, 'Forslagene kunne ikke hentes.')
     hasRun.value = true
   } finally {
@@ -50,10 +73,12 @@ async function runSuggest({ text, file }) {
 
     <section class="results-column" aria-label="KLE-forslag">
       <h2>
-        <span class="badge">{{ modeShort(props.mode) }}</span>
-        {{ modeLabel(props.mode) }}
+        <span class="badge">{{ modeShort(displayMode) }}</span>
+        {{ modeLabel(displayMode) }}
       </h2>
-      <p class="mode-sub">{{ modeSub(props.mode) }}</p>
+      <p class="mode-sub">{{ modeSub(displayMode) }}</p>
+
+      <p v-if="notice" class="notice">{{ notice }}</p>
 
       <p v-if="props.inputDisabled" class="notice">
         Emneplanen er ikke klar endnu — forslag kan ikke beregnes.
@@ -70,8 +95,32 @@ async function runSuggest({ text, file }) {
         :suggestion="suggestion"
         :bar-width="barWidths[index] ?? 0"
         :rank="index + 1"
-        :mode="props.mode"
+        :mode="displayMode"
       />
+
+      <div v-if="isAiMode(displayMode) && suggestions.length" class="raw-retrieval">
+        <button
+          class="toggle"
+          type="button"
+          :aria-expanded="showRawRetrieval"
+          @click="showRawRetrieval = !showRawRetrieval"
+        >
+          {{ showRawRetrieval ? 'Skjul rå genfinding' : 'Vis rå genfinding' }}
+        </button>
+        <div v-if="showRawRetrieval" class="section">
+          <h4>Rå genfinding — de emner søgningen fandt, før sprogmodellen vurderede dem</h4>
+          <ol class="raw-list">
+            <li v-for="suggestion in suggestions" :key="suggestion.key">
+              <span class="kle">{{ suggestion.nr || '—' }}</span>
+              <span>{{ suggestion.titel }}</span>
+              <span class="raw-distance">afstand {{ formatDistance(suggestion.relevans) }}</span>
+            </li>
+          </ol>
+          <p class="static-note">
+            Samme emner som forslagene ovenfor — sprogmodellen kan ikke fjerne eller flytte emner på listen.
+          </p>
+        </div>
+      </div>
     </section>
 
     <p class="footer-note">

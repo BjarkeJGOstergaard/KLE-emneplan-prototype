@@ -52,3 +52,18 @@ En forslags score, beregnet fra vektorafstanden ved retrieval. Vises i UI'et som
 
 ## Hybrid Search
 Kombination af semantisk vektorsøgning (embeddings) med keyword/strukturerede filtre (kle_nummer, stikord).
+
+## Rå genfinding
+De bedst matchede emner fra hybrid search, rangeret efter vektorafstand, før nogen sprogmodelvurdering. Vises i AI-tilstand som sin egen sektion, så brugeren kan se, hvad sprogmodellen fik udleveret.
+_Avoid_: søgeresultater, rå resultater
+
+## Kandidat
+Et emne i rå genfinding, som sprogmodellen skal forholde sig til. Alle kandidater bliver forslag.
+
+## Forslag
+Et emne, som systemet viser brugeren som muligt journaliseringssted for et dokument — altid med målt relevans og beviser. Forslagslisten er i alle AI-tilstande rå genfinding; sprogmodellen tilføjer begrundelser, men frasorterer aldrig emner.
+_Avoid_: resultat, hit, anbefaling
+
+## Begrundelse
+Sprogmodellens korte, danske forklaring på, hvorfor et emne passer — eller ikke passer — til dokumentet. Krav i alle AI-tilstande, aldrig valgfri.
+_Avoid_: forklaring, vurdering, konfidens

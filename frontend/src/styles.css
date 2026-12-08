@@ -624,6 +624,33 @@ input:disabled {
   padding-top: 10px;
 }
 
+/* ---------- Rå genfinding (ADR-0009: raw retrieval, pre-annotation) ---------- */
+
+.raw-retrieval {
+  margin-top: 14px;
+}
+
+.raw-list {
+  margin: 6px 0 0 0;
+  padding-left: 22px;
+  font-size: 13px;
+}
+
+.raw-list li {
+  margin-bottom: 5px;
+}
+
+.raw-list li > span + span {
+  margin-left: 6px;
+}
+
+.raw-distance {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  margin-left: 6px;
+}
+
 .section h4,
 .chunk h4 {
   font-size: 11px;

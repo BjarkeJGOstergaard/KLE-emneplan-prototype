@@ -35,17 +35,29 @@ class FakeResponse:
 
 
 class RecordingClient:
-    """Minimal httpx.Client stand-in that records the request it was given."""
+    """Minimal httpx.Client stand-in that records every request it was given.
 
-    def __init__(self, payload, status_code: int = 200):
-        self.payload = payload
+    ``payload`` may be a single response payload or a list — a list feeds one
+    entry per call (for corrective-retry tests) and repeats the last entry
+    afterwards.
+    """
+
+    def __init__(self, payloads, status_code: int = 200):
+        self.payloads = list(payloads) if isinstance(payloads, list) else [payloads]
+        if not self.payloads:
+            raise ValueError("RecordingClient needs at least one payload")
         self.status_code = status_code
         self.requests: list[dict] = []
         self.closed = False
 
+    def _next_payload(self):
+        index = min(len(self.requests), len(self.payloads) - 1)
+        return self.payloads[index]
+
     def post(self, url, json=None, headers=None, **kwargs):
+        payload = self._next_payload()
         self.requests.append({"url": url, "json": json, "headers": headers or {}})
-        return FakeResponse(self.payload, self.status_code)
+        return FakeResponse(payload, self.status_code)
 
     def close(self):
         self.closed = True
@@ -75,6 +87,29 @@ CANDIDATES = [
         "relevans": 0.44,
     },
 ]
+
+
+def full_answer(**overrides) -> str:
+    """A model answer that annotates EVERY candidate (the ADR-0009 contract).
+
+    Per-candidate fields can be overridden, e.g.
+    ``full_answer(begrundelse="Passer ikke.")``.
+    """
+    items = []
+    for candidate in CANDIDATES:
+        item = {
+            "kle_nummer": candidate["kle_nummer"],
+            "handlingsfacet": None,
+            "begrundelse": f"Vurdering af {candidate['kle_nummer']}.",
+        }
+        item.update(
+            {
+                key: value(candidate) if callable(value) else value
+                for key, value in overrides.items()
+            }
+        )
+        items.append(item)
+    return json.dumps(items)
 
 
 # ---------------------------------------------------------------------------
@@ -256,8 +291,27 @@ def test_chat_ollama_posts_the_native_chat_payload():
     assert request["url"] == "http://ollama:11434/api/chat"
     assert request["json"]["model"] == "gemma3:4b"
     assert request["json"]["stream"] is False
-    assert request["json"]["format"] == "json"
+    # Ticket 0013: a JSON schema, not just "json" — forces the array shape.
+    assert request["json"]["format"] == llm.RESPONSE_SCHEMA
     assert request["json"]["messages"] == [{"role": "user", "content": "hej"}]
+
+
+def test_chat_ollama_sets_an_explicit_context_window():
+    # Ticket 0013: Ollama's default num_ctx silently truncated large prompts
+    # into unparseable JSON — the window must be set explicitly.
+    client = RecordingClient({"message": {"content": "[]"}})
+    llm.chat_ollama([{"role": "user", "content": "hej"}], client=client, host="http://x")
+    options = client.requests[0]["json"]["options"]
+    assert options["num_ctx"] == llm.OLLAMA_NUM_CTX
+    assert llm.OLLAMA_NUM_CTX >= 8192
+
+
+def test_chat_timeout_allows_multi_minute_cpu_calls():
+    # Ticket 0013: a 4B model on CPU takes 1-3 min per annotation call once
+    # num_ctx is 8192. A 120s timeout measured as a false ReadTimeout on long
+    # documents — the begrundelse guarantee must not fail on the clock.
+    assert llm.CHAT_TIMEOUT_SECONDS >= 300
+
 
 
 def test_chat_ollama_raises_llm_error_on_http_failure():
@@ -305,26 +359,69 @@ def test_chat_openai_raises_on_unexpected_payload():
 
 
 # ---------------------------------------------------------------------------
-# End-to-end contract
+# End-to-end contract (ADR-0009: annotate every candidate, never filter)
 # ---------------------------------------------------------------------------
 
 
-def test_select_candidates_parses_and_validates_a_fenced_answer():
+def test_select_candidates_accepts_a_fenced_full_coverage_answer():
     answer = json.dumps(
-        [{"kle_nummer": "17.21.01", "handlingsfacet": "A26", "begrundelse": "Skolebuskørsel."}]
+        [
+            {"kle_nummer": "17.21.01", "handlingsfacet": "A26", "begrundelse": "Skolebuskørsel."},
+            {"kle_nummer": "17.22.01", "handlingsfacet": None, "begrundelse": "Handler ikke om bus."},
+        ]
     )
     client = RecordingClient({"message": {"content": f"```json\n{answer}\n```"}})
     selection = llm.select_candidates("Klage over skolebussen", CANDIDATES, client=client, provider="ollama")
-    assert selection == [
-        {"kle_nummer": "17.21.01", "handlingsfacet": "A26", "begrundelse": "Skolebuskørsel."}
-    ]
+    assert {item["kle_nummer"] for item in selection} == {"17.21.01", "17.22.01"}
+    assert len(client.requests) == 1  # complete answer: no retry
 
 
-def test_select_candidates_filters_invented_numbers_end_to_end():
-    client = RecordingClient(
-        {"message": {"content": '[{"kle_nummer": "01.02.03", "begrundelse": "opdigt"}]'}}
+def test_select_candidates_retries_once_when_a_candidate_is_missing():
+    partial = json.dumps(
+        [{"kle_nummer": "17.21.01", "handlingsfacet": "A26", "begrundelse": "Skolebus."}]
     )
-    assert llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama") == []
+    client = RecordingClient(
+        [
+            {"message": {"content": partial}},
+            {"message": {"content": full_answer()}},
+        ]
+    )
+    selection = llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama")
+    assert {item["kle_nummer"] for item in selection} == {"17.21.01", "17.22.01"}
+    assert len(client.requests) == 2  # one corrective retry
+    # The retry is corrective: it names the missing candidate explicitly.
+    retry_message = client.requests[1]["json"]["messages"][-1]["content"]
+    assert "17.22.01" in retry_message
+
+
+def test_select_candidates_retries_when_a_begrundelse_is_missing():
+    unreasoned = json.dumps(
+        [
+            {"kle_nummer": "17.21.01", "handlingsfacet": None, "begrundelse": "Skolebus."},
+            {"kle_nummer": "17.22.01", "handlingsfacet": None},
+        ]
+    )
+    client = RecordingClient(
+        [
+            {"message": {"content": unreasoned}},
+            {"message": {"content": full_answer()}},
+        ]
+    )
+    selection = llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama")
+    assert all(item["begrundelse"] for item in selection)
+    retry_message = client.requests[1]["json"]["messages"][-1]["content"]
+    assert "17.22.01" in retry_message and "begrundelse" in retry_message.lower()
+
+
+def test_select_candidates_raises_after_the_corrective_retry_fails():
+    # Invented-only answers never achieve coverage; after the retry the caller
+    # must degrade (its fallback is what the user sees, never a partial list).
+    client = RecordingClient(
+        {"message": {"content": '[{"kle_nummer": "99.99.99", "begrundelse": "?"}]'}}
+    )
+    with pytest.raises(llm.LlmError):
+        llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama")
+    assert len(client.requests) == llm.MAX_ATTEMPTS
 
 
 def test_select_candidates_refuses_to_run_in_off_mode():
@@ -340,11 +437,35 @@ def test_select_candidates_without_candidates_makes_no_call():
 
 def test_select_candidates_openai_path(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    client = RecordingClient(
-        {"choices": [{"message": {"content": '[{"kle_nummer": "17.22.01"}]'}}]}
-    )
+    client = RecordingClient({"choices": [{"message": {"content": full_answer()}}]})
     selection = llm.select_candidates(
         "budget", CANDIDATES, client=client, provider="openai", limit=5
     )
-    assert selection[0]["kle_nummer"] == "17.22.01"
+    assert {item["kle_nummer"] for item in selection} == {"17.21.01", "17.22.01"}
+    assert all(item["begrundelse"] for item in selection)
     assert client.requests[0]["url"].endswith("/chat/completions")
+
+
+# ---------------------------------------------------------------------------
+# Coverage validation (ticket 0013)
+# ---------------------------------------------------------------------------
+
+
+def test_coverage_problem_is_none_for_a_complete_answer():
+    selection = llm.normalise_selection(json.loads(full_answer()), CANDIDATES)
+    assert llm.coverage_problem(selection, CANDIDATES) is None
+
+
+def test_coverage_problem_names_missing_candidates_and_unreasoned_ones():
+    selection = [
+        {"kle_nummer": "17.21.01", "handlingsfacet": None, "begrundelse": "Ok."}
+    ]
+    problem = llm.coverage_problem(selection, CANDIDATES)
+    assert problem is not None
+    assert "17.22.01" in problem
+
+
+def test_correction_message_lists_every_candidate_number():
+    message = llm.correction_message("dit svar manglede kandidaterne 17.22.01.", CANDIDATES)
+    assert "17.21.01" in message and "17.22.01" in message
+    assert "JSON" in message

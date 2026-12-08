@@ -1,27 +1,34 @@
-"""LLM layer: the structured-output contract (ticket 0005, ADR-0007).
+"""LLM layer: the annotation contract (ticket 0012/0013, ADR-0009).
 
-The LLM has exactly one job here: **choose among retrieved candidates**. It never
-searches, never ranks beyond reordering the candidates it was given, and never
-reports a relevance score — ``relevans`` is always the retrieval vector distance
-(ADR-0003, ADR-0007).
+The LLM has exactly one job here: **annotate every retrieved candidate**. It
+never searches, never filters, never reorders, and never reports a relevance
+score — ``relevans`` is always the retrieval vector distance (ADR-0003,
+ADR-0009). The suggestion list is the retrieval top-k in every mode; what the
+model returns only adds text (``begrundelse``) and possibly a
+``handlingsfacet`` to each candidate.
 
-Contract (ticket 0005)
-----------------------
-Input : the document text (or representative query chunks) plus the top-10
-        retrieved candidates with their metadata.
-Output: STRICT JSON, a list of
+Contract (ADR-0009)
+-------------------
+Input : the document excerpt plus the top-5 retrieved candidates with their
+        metadata.
+Output: STRICT JSON, exactly one object per candidate,
         ``[{"kle_nummer": "17.21.01", "handlingsfacet": "A26" | null,
-            "begrundelse": "<Danish sentence>"}]``
+            "begrundelse": "<Danish sentence, mandatory>"}]``
+        The ``begrundelse`` may (and should) say that an emne does *not* fit.
         Anything the model returns that is not in the candidate set, or whose
         ``handlingsfacet`` is not attached to that candidate, is dropped /
         nulled by :func:`normalise_selection` — the caller can trust the shape.
-Fallback: JSON parse failure is not an error path for the user. The caller
-        falls back to the retrieval ranking without reasoning, preserving
-        ADR-0007's "always useful" promise.
+Guarantee: an answer that fails to parse, misses candidates, or misses a
+        ``begrundelse`` gets **one corrective retry** with an explicit Danish
+        description of the problem (ticket 0013). Only a second failure raises
+        :class:`LlmError`; the caller then falls back to the un-annotated
+        retrieval ranking with a visible notice — never a silent hole.
 
 Providers (ADR-0007)
 --------------------
-``ollama`` -> ``POST {OLLAMA_HOST}/api/chat`` with ``OLLAMA_CHAT_MODEL``.
+``ollama`` -> ``POST {OLLAMA_HOST}/api/chat`` with ``OLLAMA_CHAT_MODEL`` and an
+              explicit ``num_ctx`` (Ollama's default window silently truncates
+              large prompts into unparseable JSON).
 ``openai`` -> ``POST {OPENAI_BASE_URL}/chat/completions`` with an
               OpenAI-compatible payload. The API key is read from env only.
 ``off``    -> no call at all; the caller uses retrieval results as suggestions.
@@ -44,11 +51,42 @@ DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_OPENAI_KEY_ENV = "OPENAI_API_KEY"
 
-CHAT_TIMEOUT_SECONDS = 120.0  # local 4B models on CPU are slow; be patient
+CHAT_TIMEOUT_SECONDS = 300.0  # local 4B models on CPU take 1-3 min per call (ticket 0013: num_ctx 8192 makes the prompt large); 120s measured as a false ReadTimeout on long documents
 
-# Ticket 0005: the prompt lists the top-10 retrieved candidates and the model may
-# only select among them.
-CANDIDATE_LIMIT = 10
+# ADR-0009 / ticket 0012: the prompt lists the retrieved candidates and the model
+# must annotate ALL of them. Five keeps the prompt short and the list scannable,
+# identically in every mode.
+CANDIDATE_LIMIT = 5
+
+# ADR-0009 / ticket 0012: how many times the model is asked to complete an
+# invalid answer before the caller degrades to the un-annotated list.
+MAX_ATTEMPTS = 2
+
+# Ticket 0013: Ollama's default context window silently truncates a ~10k-token
+# prompt into unparseable JSON — set it explicitly.
+OLLAMA_NUM_CTX = 8192
+
+# Ticket 0013: Ollama's "format" accepts a JSON schema, not just "json". A
+# schema constrained to an ARRAY of annotation objects makes the bare-object
+# answer (gemma3's favourite mistake) grammatically impossible.
+RESPONSE_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "kle_nummer": {"type": "string"},
+            "handlingsfacet": {"type": "string"},
+            "begrundelse": {"type": "string"},
+        },
+        "required": ["kle_nummer", "begrundelse"],
+    },
+}
+
+# Ticket 0013: at temperature 0 a small model repeats its first (wrong) answer
+# verbatim even when the corrective message shows the exact skeleton to fill.
+# A little entropy on the retry breaks the anchor; the contract is still
+# enforced by validation, not by the model.
+RETRY_TEMPERATURE = 0.3
 
 # The model gets an excerpt of the document, not the whole thing: a municipal
 # document can be tens of pages, and the retrieval already narrowed the field.
@@ -64,12 +102,16 @@ PROVIDERS = ("off", "ollama", "openai")
 SYSTEM_PROMPT = (
     "Du er en dansk fagperson, der hjælper kommunale medarbejdere med at vælge "
     "den rigtige KLE-kode (Kommunernes fælles journalplan) for en sag eller et dokument.\n"
-    "Du må KUN vælge blandt de kandidater, du får udleveret. Du må aldrig opfinde "
-    "et KLE-nummer, og du må ikke vurdere, hvor sikker en kandidat er.\n"
+    "Du får en liste af kandidater, som en søgning allerede har fundet. Din opgave er at "
+    "vurdere ALLE kandidaterne — du må hverken udelade nogen, tilføje nye eller opfinde "
+    "et KLE-nummer.\n"
     "Svar KUN med gyldig JSON i præcis dette format, uden forklaring uden for JSON:\n"
     '[{"kle_nummer": "17.21.01", "handlingsfacet": "A26" eller null, '
-    '"begrundelse": "kort begrundelse på dansk"}]\n'
-    "Rækkefølgen skal være den bedste kandidat først."
+    '"begrundelse": "kort dansk begrundelse"}]\n'
+    "Der skal være præcis ét objekt per kandidat, med samme KLE-numre som listen. "
+    "Begrundelsen er obligatorisk for hver eneste kandidat: skriv kort, hvorfor emnet "
+    "passer på dokumentet — eller hvorfor det ikke gør. Rækkefølgen i dit svar er "
+    "ligegyldig, systemet rangerer selv. Du må ikke vurdere, hvor sikker en kandidat er."
 )
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -205,16 +247,18 @@ def build_messages(
     candidates: Sequence[Mapping[str, Any]],
     limit: int = CANDIDATE_LIMIT,
 ) -> list[dict[str, str]]:
-    """Build the chat messages for one selection request (ticket 0005)."""
+    """Build the chat messages for one annotation request (ADR-0009)."""
     user_content = (
         "Dokumenttekst eller sag (uddrag):\n"
         f"{document_text.strip()}\n\n"
-        f"Kandidater (højst {limit}, forhåndsudvalgt ved søgning — vælg kun blandt disse):\n"
+        f"Kandidater (højst {limit}, forhåndsudvalgt ved søgning — vurder alle):\n"
         f"{candidate_block(candidates, limit=limit)}\n\n"
-        "Vælg de KLE-numre, der passer bedst på dokumentet. Du må kun bruge numre "
-        "fra kandidatlisten ovenfor. Angiv et handlingsfacet-nummer fra emnets "
-        "handlingsfacetter, eller null hvis intet passer.\n"
-        "Svar kun med JSON-listen."
+        f"Vurder alle {limit} kandidater ovenfor. Du må kun bruge numre fra "
+        "kandidatlisten, og du skal svare med præcis ét JSON-objekt per kandidat — "
+        "med en begrundelse for hver. Begrundelsen må gerne sige, at emnet ikke "
+        "passer. Angiv et handlingsfacet-nummer fra emnets handlingsfacetter, "
+        "eller null hvis intet passer.\n"
+        "Rækkefølgen i dit svar er ligegyldig. Svar kun med JSON-listen."
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -290,14 +334,15 @@ def normalise_selection(
     candidates: Sequence[Mapping[str, Any]],
     limit: int = CANDIDATE_LIMIT,
 ) -> list[dict[str, Any]]:
-    """Validate the model's output against the candidate set (ticket 0005).
+    """Validate the model's output against the candidate set (ADR-0009).
 
     Rules:
       * only ``kle_nummer`` values that were actually retrieved survive;
-      * duplicates are dropped (first mention wins, so the model's order holds);
+      * duplicates are dropped (first mention wins);
       * ``handlingsfacet`` must be a facet attached to that candidate, else
         ``None`` — a hallucinated facet is worse than no facet;
-      * ``begrundelse`` becomes a stripped string or ``None``.
+      * ``begrundelse`` becomes a stripped string or ``None`` (a missing reason
+        is the caller's signal to demand a retry, ticket 0013).
       * a bare object is accepted as a one-item list (gemma3 sometimes returns
         the object form even when asked for a list).
     """
@@ -343,6 +388,69 @@ def normalise_selection(
 
 
 # ---------------------------------------------------------------------------
+# Coverage: every candidate must be annotated, every annotation reasoned
+# ---------------------------------------------------------------------------
+
+
+def coverage_problem(
+    selection: Sequence[Mapping[str, Any]],
+    candidates: Sequence[Mapping[str, Any]],
+) -> str | None:
+    """Return a Danish description of what the model's answer is missing, or ``None``.
+
+    An answer is complete when every candidate has exactly one entry with a
+    non-empty ``begrundelse`` (ADR-0009, ticket 0013). Invented numbers are
+    already gone by this point (dropped by :func:`normalise_selection`), so a
+    missing candidate here also covers the "model answered off-list" case.
+    """
+    expected = [str(candidate.get("kle_nummer")) for candidate in candidates]
+    annotated = {str(item.get("kle_nummer")) for item in selection}
+    missing = [nr for nr in expected if nr not in annotated]
+    unreasoned = [
+        str(item.get("kle_nummer")) for item in selection if not item.get("begrundelse")
+    ]
+    if not missing and not unreasoned:
+        return None
+    parts: list[str] = []
+    if missing:
+        parts.append("dit svar manglede kandidaterne " + ", ".join(missing))
+    if unreasoned:
+        parts.append(
+            "følgende kandidater manglede en begrundelse: " + ", ".join(unreasoned)
+        )
+    return "; ".join(parts) + "."
+
+
+def correction_message(problem: str, candidates: Sequence[Mapping[str, Any]]) -> str:
+    """The Danish user message sent on a corrective retry (ticket 0013).
+
+    Small models anchor on their previous (wrong) output at temperature 0, so
+    naming the missing numbers is not enough — the retry hands them a complete
+    JSON skeleton with the candidate numbers already filled in, and the only
+    remaining job is writing the begrundelser.
+    """
+    skeleton = json.dumps(
+        [
+            {
+                "kle_nummer": str(candidate.get("kle_nummer")),
+                "handlingsfacet": None,
+                "begrundelse": "...",
+            }
+            for candidate in candidates
+        ],
+        ensure_ascii=False,
+    )
+    return (
+        f"Dit forrige svar kunne ikke bruges: {problem} "
+        "Svar igen med gyldig JSON — præcis denne liste, hvor du udfylder hver "
+        "begrundelse (og evt. et handlingsfacet-nummer fra emnets facetter) og "
+        "IKKE ændrer KLE-numrene:\n"
+        f"{skeleton}\n"
+        "Ingen forklaring uden for JSON."
+    )
+
+
+# ---------------------------------------------------------------------------
 # Providers
 # ---------------------------------------------------------------------------
 
@@ -354,6 +462,7 @@ def chat_ollama(
     host: str | None = None,
     model: str | None = None,
     timeout: float = CHAT_TIMEOUT_SECONDS,
+    temperature: float = 0.0,
 ) -> str:
     """Call Ollama's native chat endpoint and return the assistant text."""
     import httpx
@@ -364,9 +473,10 @@ def chat_ollama(
         "model": model,
         "messages": messages,
         "stream": False,
-        # Ollama-specific: asks the runtime to constrain output to valid JSON.
-        "format": "json",
-        "options": {"temperature": 0},
+        # Ollama-specific: a JSON schema constrains the output grammar to an
+        # array of annotation objects (ticket 0013) — valid AND correctly shaped.
+        "format": RESPONSE_SCHEMA,
+        "options": {"temperature": temperature, "num_ctx": OLLAMA_NUM_CTX},
     }
 
     own_client = client is None
@@ -435,25 +545,58 @@ def select_candidates(
     provider: str | None = None,
     limit: int = CANDIDATE_LIMIT,
 ) -> list[dict[str, Any]]:
-    """Full contract: prompt -> chat -> parse -> validate.
+    """Full contract: prompt -> chat -> parse -> validate -> (retry once) -> validate.
 
-    Returns the validated selection in the model's order. Raises :class:`LlmError`
-    on any provider or parse failure; the caller falls back to the retrieval
-    ranking (ticket 0005). ``off`` is not a valid provider here — the caller must
-    not call the LLM at all in off mode.
+    Returns one validated annotation per candidate (ADR-0009) — the caller
+    maps them back onto the retrieval ranking; the model's order is ignored.
+    Raises :class:`LlmError` when the answer is still incomplete after
+    :data:`MAX_ATTEMPTS` attempts; the caller then falls back to the
+    un-annotated retrieval ranking with a visible notice (ticket 0013).
+    ``off`` is not a valid provider here — the caller must not call the LLM at
+    all in off mode.
     """
     provider = provider or active_provider()
     if provider == "off":
         raise LlmError("select_candidates called with LLM_PROVIDER=off")
     if provider not in PROVIDERS:
         raise LlmError(f"unknown LLM provider: {provider}")
-    if not candidates:
+
+    shown = list(candidates)[:limit]
+    if not shown:
         return []
 
-    messages = build_messages(document_text, candidates, limit=limit)
-    if provider == "ollama":
-        raw = chat_ollama(messages, client=client)
-    else:
-        raw = chat_openai(messages, client=client)
+    messages = build_messages(document_text, shown, limit=limit)
+    problem: str | None = None
+    raw_answer = ""
 
-    return normalise_selection(extract_json(raw), candidates, limit=limit)
+    for _attempt in range(MAX_ATTEMPTS):
+        if problem is not None:  # corrective retry: show the model its mistake
+            messages = [
+                *messages,
+                {"role": "assistant", "content": raw_answer},
+                {"role": "user", "content": correction_message(problem, shown)},
+            ]
+
+        if provider == "ollama":
+            # Break the temperature-0 anchor on the corrective retry: the same
+            # deterministic model would otherwise repeat its wrong answer.
+            temperature = 0.0 if problem is None else RETRY_TEMPERATURE
+            raw_answer = chat_ollama(messages, client=client, temperature=temperature)
+        else:
+            raw_answer = chat_openai(messages, client=client)
+
+        try:
+            parsed = extract_json(raw_answer)
+        except LlmError as exc:
+            problem = f"det var ikke gyldig JSON ({exc})"
+            continue
+
+        selection = normalise_selection(parsed, shown, limit=limit)
+        problem = coverage_problem(selection, shown)
+        if problem is None:
+            return selection
+
+    raise LlmError(
+        "LLM did not return a complete annotation after "
+        f"{MAX_ATTEMPTS} attempts: {problem}"
+    )

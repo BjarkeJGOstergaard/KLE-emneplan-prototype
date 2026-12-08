@@ -1,7 +1,10 @@
 # ADR 0007: Configurable AI Involvement (Cloud, Local, or Off)
 
 ## Status
-Accepted
+Accepted. Partially superseded by [ADR-0009](0009-llm-annotates-never-filters.md):
+in `openai`/`ollama` modes the LLM no longer *selects* among the retrieved
+candidates — it annotates all of them. The three-mode env switch, local
+embeddings and "confidence = retrieval distance" decisions stand.
 
 ## Context
 ADR-0003 named "OpenCode/DeepSeek" for the rerank/answer step — but that referred to the AI team's *coding tooling*, not the product. The prototype itself must support three modes of AI involvement:

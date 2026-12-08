@@ -14,7 +14,9 @@ Endpoints:
     POST /api/reindex     background re-ingestion; progress via /api/health
 
 ``relevans`` is always the retrieval vector distance (ADR-0003, ADR-0007); the
-LLM can only reorder/filter the retrieved candidates and write a ``begrundelse``.
+suggestion list is always the retrieval top-k in every mode. In AI modes the
+LLM only annotates each candidate (``begrundelse`` + ``handlingsfacet``) — it
+can never filter or reorder the list (ADR-0009).
 """
 
 from __future__ import annotations
@@ -274,23 +276,25 @@ def build_suggestions(
     provider: str | None = None,
     client: Any = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    """Merge retrieval results with the optional LLM selection (ticket 0005).
+    """Merge retrieval results with the LLM's per-candidate annotations (ADR-0009).
 
-    * ``off``: the retrieval ranking IS the suggestion list, evidence included,
-      ``begrundelse`` is ``None`` (ADR-0006/0007).
-    * ``ollama``/``openai``: the LLM may filter and reorder the candidates and
-      write a Danish ``begrundelse``, but ``relevans`` is copied from retrieval
-      and the set is limited to what retrieval returned.
-    * Any LLM failure degrades to the off-mode list plus a user-facing notice:
-      the product must stay useful (ticket 0005 fallback).
+    The suggestion list is ALWAYS the retrieval ranking, in measured-distance
+    order — the LLM cannot filter, drop or reorder it. In AI modes it supplies a
+    mandatory Danish ``begrundelse`` and an optional ``handlingsfacet`` for every
+candidate (ticket 0012); ``off`` skips the call entirely (ADR-0007).
+
+    Any LLM failure — including an answer that stays incomplete after its one
+    corrective retry — degrades to the un-annotated retrieval list plus a
+    user-facing notice: the product must stay useful *and* visibly say so
+    (ticket 0013, ADR-0006).
 
     Returns ``(suggestions, notice)`` where ``notice`` is ``None`` on a clean run.
     """
     provider = provider or llm.active_provider()
-    fallback = [retrieval.suggestion_from_emne(candidate) for candidate in candidates]
+    suggestions = [retrieval.suggestion_from_emne(candidate) for candidate in candidates]
 
     if provider == "off" or not candidates:
-        return fallback, None
+        return suggestions, None
 
     try:
         selection = llm.select_candidates(
@@ -301,36 +305,18 @@ def build_suggestions(
             limit=CANDIDATE_LIMIT,
         )
     except llm.LlmError:
-        return fallback, (
+        return suggestions, (
             "Sprogmodellen kunne ikke bruges til dette dokument — "
             "forslagene er derfor kun baseret på søgningen."
         )
 
-    if not selection:
-        return fallback, (
-            "Sprogmodellen valgte ingen af kandidaterne — "
-            "forslagene er derfor kun baseret på søgningen."
-        )
-
-    by_number = {candidate["kle_nummer"]: candidate for candidate in candidates}
-    suggestions: list[dict[str, Any]] = []
-    for item in selection:
-        candidate = by_number.get(item["kle_nummer"])
-        if candidate is None:  # defensive: normalise_selection already filters
+    by_number = {item["kle_nummer"]: item for item in selection}
+    for suggestion in suggestions:  # retrieval order IS the presentation order
+        annotation = by_number.get(suggestion["kle_nummer"])
+        if annotation is None:  # defensive: select_candidates guarantees coverage
             continue
-        suggestions.append(
-            retrieval.suggestion_from_emne(
-                candidate,
-                handlingsfacet=item.get("handlingsfacet"),
-                begrundelse=item.get("begrundelse"),
-            )
-        )
-
-    if not suggestions:  # pragma: no cover - selection is pre-filtered
-        return fallback, (
-            "Sprogmodellen valgte ingen af kandidaterne — "
-            "forslagene er derfor kun baseret på søgningen."
-        )
+        suggestion["handlingsfacet"] = annotation.get("handlingsfacet")
+        suggestion["begrundelse"] = annotation.get("begrundelse")
     return suggestions, None
 
 
@@ -360,8 +346,9 @@ async def suggest(request: Request) -> dict:
         )
 
     provider = llm.active_provider()
-    # In off mode the user sees the retrieval top-10; with an LLM the top-10 are
-    # the candidates and the model narrows/reorders them.
+    # The suggestion list is the retrieval top-k in EVERY mode (ADR-0009,
+    # ticket 0012); in AI modes those same k candidates are what the model
+    # annotates — it can never remove emner from the list.
     limit = CANDIDATE_LIMIT
 
     with db_connection() as conn:

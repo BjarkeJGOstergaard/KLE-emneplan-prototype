@@ -298,50 +298,57 @@ def test_suggest_reports_database_outage_as_503(client, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_suggest_ollama_mode_uses_llm_order_but_retrieval_relevans(client, monkeypatch):
-    off_mode = {
-        item["kle_nummer"]: item["relevans"] for item in suggest(client)["suggestions"]
-    }
-
-    answer = json.dumps(
+# ADR-0009: the answer must annotate EVERY retrieved candidate. Building a
+# full-coverage answer from the live off-mode list keeps the test honest no
+# matter how many emner the fixture corpus retrieves.
+def full_coverage_answer(numbers, facet_for=None):
+    return json.dumps(
         [
             {
-                "kle_nummer": "17.22.01",
-                "handlingsfacet": "Ø34",
-                "begrundelse": "Dokumentet handler om budget og regnskab.",
-            },
-            {
-                "kle_nummer": "17.21.01",
-                "handlingsfacet": "A26",
-                "begrundelse": "Dokumentet handler om skolebuskørsel.",
-            },
+                "kle_nummer": nr,
+                "handlingsfacet": facet_for(nr) if facet_for else None,
+                "begrundelse": f"Vurdering af {nr}.",
+            }
+            for nr in numbers
         ]
     )
+
+
+def test_suggest_llm_mode_annotates_every_candidate_and_keeps_retrieval_order(client, monkeypatch):
+    off_mode = suggest(client)["suggestions"]
+    order = [item["kle_nummer"] for item in off_mode]
+
+    # The model answers in REVERSED order: under ADR-0009 its order is ignored —
+    # presentation is always the measured-distance order.
+    answer = full_coverage_answer(list(reversed(order)))
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     monkeypatch.setattr(llm, "chat_ollama", lambda messages, **kwargs: answer)
 
     payload = suggest(client)
     assert payload["mode"] == "ollama"
-    assert [item["kle_nummer"] for item in payload["suggestions"]] == [
-        "17.22.01",
-        "17.21.01",
-    ]
-    assert payload["suggestions"][0]["handlingsfacet"] == "Ø34"
-    assert payload["suggestions"][0]["begrundelse"].startswith("Dokumentet")
-    # relevans is still the retrieval distance — the LLM never supplies a number.
+    # Retrieval order wins over the model's order (ADR-0009).
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == order
+    # Every candidate carries the model's begrundelse — none is dropped.
     for item in payload["suggestions"]:
-        assert item["relevans"] == off_mode[item["kle_nummer"]]
+        assert item["begrundelse"] == f"Vurdering af {item['kle_nummer']}."
+    # relevans is still the retrieval distance — the LLM never supplies a number.
+    for off_item, llm_item in zip(off_mode, payload["suggestions"]):
+        assert llm_item["relevans"] == off_item["relevans"]
+    assert "notice" not in payload
 
 
 def test_suggest_llm_nulls_a_facet_the_emne_does_not_have(client, monkeypatch):
-    answer = json.dumps(
-        [{"kle_nummer": "17.22.01", "handlingsfacet": "A26", "begrundelse": "Budget."}]
-    )
+    order = [item["kle_nummer"] for item in suggest(client)["suggestions"]]
+    # A26 belongs to 17.21.01, not to 17.22.01 — the model must not invent it.
+    answer = full_coverage_answer(order, facet_for=lambda nr: "A26" if nr == "17.22.01" else None)
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     monkeypatch.setattr(llm, "chat_ollama", lambda messages, **kwargs: answer)
 
     payload = suggest(client)
-    assert payload["suggestions"][0]["handlingsfacet"] is None
+    item = next(
+        candidate for candidate in payload["suggestions"] if candidate["kle_nummer"] == "17.22.01"
+    )
+    assert item["handlingsfacet"] is None
 
 
 def test_suggest_llm_failure_falls_back_to_retrieval_with_a_notice(client, monkeypatch):
@@ -387,15 +394,21 @@ def test_suggest_openai_mode_uses_the_llm(client, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     captured = {}
 
+    order = [item["kle_nummer"] for item in suggest(client)["suggestions"]]
+    answer = full_coverage_answer(order)
+
     def fake_chat_openai(messages, **kwargs):
         captured["called"] = True
-        return '[{"kle_nummer": "17.21.01", "handlingsfacet": null, "begrundelse": "Skolebus."}]'
+        return answer
 
     monkeypatch.setattr(llm, "chat_openai", fake_chat_openai)
     payload = suggest(client)
     assert captured["called"] is True
     assert payload["mode"] == "openai"
-    assert payload["suggestions"][0]["begrundelse"] == "Skolebus."
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == order
+    for item in payload["suggestions"]:
+        assert item["begrundelse"] == f"Vurdering af {item['kle_nummer']}."
+    assert "notice" not in payload
 
 
 def test_suggest_off_mode_never_calls_an_llm(client, monkeypatch):

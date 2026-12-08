@@ -1,7 +1,10 @@
 # ADR 0003: RAG Pipeline for KLE Lookup
 
 ## Status
-Accepted
+Accepted. The *rerank/answer* selection semantics below are partially superseded
+by [ADR-0009](0009-llm-annotates-never-filters.md): the LLM annotates every
+retrieved candidate and never filters or reorders the list. The hybrid
+retrieval, chunking and "confidence = retrieval distance" decisions stand.
 
 ## Context
 The KLE taxonomy is large (hundreds of emner + handlingsfacetter) and hierarchical. The application needs to solve two problems:

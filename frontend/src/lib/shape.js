@@ -153,6 +153,20 @@ export function normaliseSuggestions(payload) {
   return raw.map(normaliseSuggestion)
 }
 
+/**
+ * Full /api/suggest payload: the suggestions plus the mode the run used and any
+ * degradation notice. The notice tells the user the LLM failed after its retry
+ * and the list is retrieval-only (ticket 0013) — it must never be dropped.
+ */
+export function normaliseSuggestResponse(payload) {
+  const source = isObject(payload) ? payload : {}
+  return {
+    mode: firstString(source.mode, source.provider) || 'off',
+    notice: firstString(source.notice, source.bemærkning),
+    suggestions: normaliseSuggestions(source),
+  }
+}
+
 export function normaliseEmne(payload) {
   if (!isObject(payload)) return null
   // Detail responses may be wrapped, e.g. {emne: {...}}.
