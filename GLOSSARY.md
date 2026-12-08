@@ -61,7 +61,7 @@ _Avoid_: søgeresultater, rå resultater
 Et emne i rå genfinding, som sprogmodellen skal forholde sig til. Alle kandidater bliver forslag.
 
 ## Forslag
-Et emne, som systemet viser brugeren som muligt journaliseringssted for et dokument — altid med målt relevans og beviser. Forslagslisten er i alle AI-tilstande rå genfinding; sprogmodellen tilføjer begrundelser, men frasorterer aldrig emner.
+Et emne, som systemet viser brugeren som muligt journaliseringssted for et dokument — altid med målt relevans og beviser. Forslagslisten er i alle AI-tilstande rå genfinding; sprogmodellen tilføjer begrundelser, men frasorterer aldrig emner (rå genfinding frasorterer dog selv udgåede emner, før sprogmodellen ser kandidaterne).
 _Avoid_: resultat, hit, anbefaling
 
 ## Begrundelse

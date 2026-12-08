@@ -1,7 +1,10 @@
 # KLE prototype — single-stack compose file (ADR-0001: monorepo, one `docker compose up`).
 #
 # Ports: frontend :8080 · backend :8000 · postgres :5432 · ollama :11434
-# Before first run: `cp .env.example .env`
+#
+# Runs with no .env at all: every setting has a code-level default (LLM_PROVIDER=off,
+# bge-m3 embeddings), so a fresh clone is one `docker compose up` away. `.env` is
+# only needed to opt into another AI mode (`cp .env.example .env`).
 #
 # Data lifecycle (ADR-0002): KLE data is fetched from api.kle-online.dk once on first
 # startup and cached in the `db-data` volume. Refresh = delete the volume + restart.
@@ -24,8 +27,9 @@ services:
       retries: 20
 
   # Ollama serves both the local chat model (ADR-0007 `ollama` mode) and the
-  # always-local bge-m3 embedding model (ADR-0008). The bind mount points at the
-  # pre-pulled model store so bge-m3 is not downloaded again.
+  # always-local bge-m3 embedding model (ADR-0008). The bind mount is a
+  # persistent model store: on a fresh clone it is empty and bge-m3 (~1.2 GB) is
+  # pulled during the first ingestion; afterwards it is reused.
   ollama:
     image: ollama/ollama:latest
     ports:
@@ -33,15 +37,18 @@ services:
     volumes:
       - ./.ollama-data:/root/.ollama
 
-  # FastAPI app. Configuration comes from .env (LLM_PROVIDER, OPENAI_API_KEY,
-  # OLLAMA_CHAT_MODEL, EMBED_MODEL); the two values below are compose-internal
-  # service addresses and override anything set in .env.
+  # FastAPI app. Configuration comes from the optional .env (LLM_PROVIDER,
+  # OPENAI_API_KEY, OLLAMA_CHAT_MODEL, EMBED_MODEL) and otherwise from code-level
+  # defaults (off mode, bge-m3); the two values below are compose-internal service
+  # addresses and override anything set in .env.
   backend:
     build: ./backend
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      # Optional: absent on a fresh clone, which must still boot in off mode.
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql://kle:kle@db:5432/kle
       OLLAMA_HOST: http://ollama:11434

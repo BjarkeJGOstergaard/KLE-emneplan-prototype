@@ -2,7 +2,7 @@
 
 # Ticket 0011: Ingestion determinate progress bar
 
-**Status:** Open — implemented and deployed 2026-12-07 (commit `bf8ec7a`), all offline acceptance boxes met; only the live reindex demo remains (Bjark must approve it: it disables the site for ~25–30 min).
+**Status:** Closed 2026-12-08 — implemented and deployed 2026-12-07 (commit `bf8ec7a`), all offline acceptance boxes met. The live demo is covered by Bjark's planned cold start before delivery: deleting the db volume + restarting triggers first-startup ingestion, which exercises both the 0010 gate and this determinate progress bar. No separate reindex demo remains.
 
 ## Implementation record
 

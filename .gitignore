@@ -10,3 +10,7 @@ dist/
 # Raw KLE XML cache from scripts/ingest_kle.py (CACHE_DIR default).
 backend/.cache/
 .cache/
+
+# Local agent tooling / host-specific scratch — never published.
+.pi/
+file-permissions.yaml

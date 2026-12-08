@@ -212,11 +212,38 @@ def test_suggest_json_text_in_off_mode(client):
     assert hit["evidence"]["matched_text"]
 
 
-def test_suggest_keeps_udgaar_emner_flagged_not_hidden(client):
+def test_suggest_never_returns_udgaar_emner(client):
+    # Ticket 0015: 17.21.02 is flagged udgået in the fixture corpus and would
+    # otherwise rank FIRST for this query (see
+    # test_search_still_returns_udgaar_emner for the unfiltered ranking), so the
+    # suggestion path has to drop it before the top-5 cut.
     payload = suggest(client, "befordring til svømmeundervisning")
-    flagged = [item for item in payload["suggestions"] if item["udgaar"]]
-    assert flagged, "udgåede emner must stay visible and flagged (Q9)"
-    assert any(item["kle_nummer"] == "17.21.02" for item in payload["suggestions"])
+    numbers = [item["kle_nummer"] for item in payload["suggestions"]]
+    assert "17.21.02" not in numbers
+    assert all(item["udgaar"] is False for item in payload["suggestions"])
+
+
+def test_suggest_still_lists_every_active_emne(client):
+    # Dropping the udgåede emne must not shorten the list: the fixture corpus has
+    # three active emner and all three survive in the suggestion set, still in
+    # measured-distance order (ADR-0009).
+    payload = suggest(client, "befordring til svømmeundervisning")
+    assert {item["kle_nummer"] for item in payload["suggestions"]} == {
+        "17.21.01",
+        "17.22.01",
+        "00.03.04",
+    }
+    relevanser = [item["relevans"] for item in payload["suggestions"]]
+    assert relevanser == sorted(relevanser)
+
+
+def test_suggest_off_mode_shows_no_udgaar_emner(client):
+    # The rule lives at the retrieval/candidate stage, so off mode — which serves
+    # the retrieval results unchanged — is covered by the same filter as AI modes.
+    payload = suggest(client)
+    assert payload["mode"] == "off"
+    assert payload["suggestions"]
+    assert all(item["udgaar"] is False for item in payload["suggestions"])
 
 
 def test_suggest_accepts_raw_text_body(client):
@@ -349,6 +376,31 @@ def test_suggest_llm_nulls_a_facet_the_emne_does_not_have(client, monkeypatch):
         candidate for candidate in payload["suggestions"] if candidate["kle_nummer"] == "17.22.01"
     )
     assert item["handlingsfacet"] is None
+
+
+def test_suggest_llm_mode_never_sees_udgaar_emner(client, monkeypatch):
+    # Ticket 0015 + ADR-0009: the filter sits *before* select_candidates, so the
+    # model is never asked to annotate an udgået emne and cannot keep one alive.
+    query = "befordring til svømmeundervisning"
+    order = [item["kle_nummer"] for item in suggest(client, query)["suggestions"]]
+    seen: list[list[str]] = []
+    real_block = llm.candidate_block
+
+    def recording_block(candidates, limit=llm.CANDIDATE_LIMIT):
+        seen.append([candidate["kle_nummer"] for candidate in list(candidates)[:limit]])
+        return real_block(candidates, limit=limit)
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(llm, "candidate_block", recording_block)
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: full_coverage_answer(order)
+    )
+
+    payload = suggest(client, query)
+    assert seen, "the LLM prompt must be built from the candidates"
+    assert all("17.21.02" not in block for block in seen)
+    assert "notice" not in payload  # full coverage over the active candidates
+    assert "17.21.02" not in [item["kle_nummer"] for item in payload["suggestions"]]
 
 
 def test_suggest_llm_failure_falls_back_to_retrieval_with_a_notice(client, monkeypatch):
@@ -505,6 +557,30 @@ def test_search_requires_a_query(client):
 def test_search_respects_limit(client):
     payload = client.get("/api/search", params={"q": "befordring", "limit": 1}).json()
     assert len(payload["results"]) == 1
+
+
+def test_search_still_returns_udgaar_emner(client):
+    # Ticket 0015 scope guard: the browse path keeps udgåede emner searchable and
+    # flagged — only POST /api/suggest hides them.
+    payload = client.get(
+        "/api/search", params={"q": "befordring til svømmeundervisning"}
+    ).json()
+    numbers = [row["kle_nummer"] for row in payload["results"]]
+    assert "17.21.02" in numbers
+    udgaar = next(row for row in payload["results"] if row["kle_nummer"] == "17.21.02")
+    assert udgaar["udgaar"] is True
+
+
+def test_hierarchy_still_lists_udgaar_emner(client):
+    # Same scope guard, tree form: the udgåede emne is still browsable.
+    tree = client.get("/api/hierarchy").json()
+    emner = {
+        emne["nr"]: emne["udgaar"]
+        for hovedgruppe in tree["hovedgrupper"]
+        for gruppe in hovedgruppe["grupper"]
+        for emne in gruppe["emner"]
+    }
+    assert emner["17.21.02"] is True
 
 
 # ---------------------------------------------------------------------------

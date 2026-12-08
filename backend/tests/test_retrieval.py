@@ -313,11 +313,54 @@ def test_hybrid_search_empty_query_short_circuits(fake_retrieval):
 
 
 def test_hybrid_search_keeps_udgaar_emner_as_flagged_results(fake_retrieval):
+    # Default behaviour = the browse path: udgåede emner stay searchable and are
+    # badged, never silently dropped (ADR-0005 / Q9).
     results = retrieval.hybrid_search(None, "befordring svømmeundervisning")
     numbers = [row["kle_nummer"] for row in results]
     assert "17.21.02" in numbers
     udgaar = next(row for row in results if row["kle_nummer"] == "17.21.02")
     assert udgaar["udgaar"] is True  # flagged, not filtered out (Q9)
+
+
+def test_hybrid_search_exclude_udgaar_drops_the_flagged_emne(fake_retrieval):
+    # Ticket 0015: the suggestion path opts in, and 17.21.02 is the fixture
+    # corpus' udgåede emne (it would otherwise rank FIRST for this query).
+    results = retrieval.hybrid_search(
+        None, "befordring svømmeundervisning", exclude_udgaar=True
+    )
+    numbers = [row["kle_nummer"] for row in results]
+    assert "17.21.02" not in numbers
+    assert all(row["udgaar"] is False for row in results)
+    # The active emner are untouched: same rows, same measured distances.
+    assert numbers == ["17.21.01", "00.03.04", "17.22.01"]
+    distances = [row["relevans"] for row in results]
+    assert distances == sorted(distances)
+
+
+def test_hybrid_search_exclude_udgaar_still_fills_the_limit(monkeypatch):
+    # Ticket 0015: the pool is over-fetched and cut AFTER udgåede emner are
+    # dropped, so a flagged emne in the top ranks cannot shorten the list.
+    from conftest import FakeStore, build_corpus, fake_embed_texts
+
+    rows = build_corpus()
+    template = next(row for row in rows if row["kle_nummer"] == "17.21.01")
+    for index in range(3, 9):  # six extra ACTIVE siblings with the same text
+        rows.append({**template, "kle_nummer": f"17.21.0{index}"})
+
+    store = FakeStore(rows)
+    monkeypatch.setattr(retrieval, "vector_search", store.vector_search)
+    monkeypatch.setattr(retrieval, "keyword_search", store.keyword_search)
+    monkeypatch.setattr(retrieval, "resolve_distances", store.resolve_distances)
+    monkeypatch.setattr(retrieval, "embed_query_chunks", fake_embed_texts)
+
+    query = "skolebuskørsel befordring"
+    unfiltered = retrieval.hybrid_search(None, query, limit=5)
+    assert len(unfiltered) == 5
+    assert "17.21.02" in [row["kle_nummer"] for row in unfiltered]  # takes a slot
+
+    filtered = retrieval.hybrid_search(None, query, limit=5, exclude_udgaar=True)
+    assert len(filtered) == 5  # still a full list
+    assert all(row["udgaar"] is False for row in filtered)
 
 
 def test_hybrid_search_fuses_keyword_only_candidates_with_a_real_distance(fake_retrieval):

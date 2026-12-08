@@ -20,8 +20,11 @@ The pipeline, in order:
 4. **Fusion** (ticket 0004): reciprocal rank fusion of the two rankings,
    ``1 / (60 + rank)`` summed per Emne. Structured filters (``kle_nummer``
    prefix, exact number, hovedgruppe) stay hard ``WHERE`` clauses and are
-   applied *before* ranking. ``udgaar`` is a *flag*, never a filter: udgåede
-   emner stay searchable and are badged in the UI (ADR-0005 / Q9).
+   applied *before* ranking. ``udgaar`` is a *flag*, never a hard filter:
+   udgåede emner stay searchable and are badged in the browse UI (ADR-0005 /
+   Q9). The one exception is the opt-in ``exclude_udgaar`` switch, which the
+   suggestion path sets because udgåede emner must never be suggested
+   (ticket 0015); ``/api/search`` and ``/api/hierarchy`` keep today's behaviour.
 
    RRF is a *working approach, not a hard rule* (ticket 0004 caveat): it avoids
    normalising vector distance against keyword scores, which live on different
@@ -601,6 +604,7 @@ def hybrid_search(
     filters: Mapping[str, Any] | None = None,
     client: Any = None,
     embedder=None,
+    exclude_udgaar: bool = False,
 ) -> list[dict[str, Any]]:
     """Hybrid vector + keyword search with RRF fusion (the only read path).
 
@@ -612,6 +616,12 @@ def hybrid_search(
 
     ``embedder`` is a test seam: ``embedder(list_of_texts) -> list[vector]``.
     It defaults to one batched Ollama call via :func:`embed_query_chunks`.
+
+    ``exclude_udgaar`` drops udgåede emner from the fused pool BEFORE the
+    ``limit`` cut, so the caller still gets ``limit`` ACTIVE emner (ticket 0015:
+    the suggestion list must never contain them). Default ``False`` keeps the
+    browse behaviour: ``/api/search`` and ``/api/hierarchy`` show udgåede emner
+    flagged (ADR-0005 / Q9).
     """
     chunks = chunk_text(query_text)
     if not chunks:
@@ -640,7 +650,16 @@ def hybrid_search(
         vector_rows.setdefault(row["kle_nummer"], row)
 
     # --- fuse (structured filters already applied inside the SQL above) ---
-    fused = fuse_rankings(vector_ranking, keyword_ranking)[:limit]
+    fused = fuse_rankings(vector_ranking, keyword_ranking)
+    if exclude_udgaar:
+        # Ticket 0015: drop the flagged emner from the fused pool *before* the
+        # cut, so the caller still receives `limit` active emner. Both candidate
+        # rankings are already VECTOR_CANDIDATES/KEYWORD_CANDIDATES (50) wide —
+        # a 10x headroom over the 5-item suggestion cut — so this is one
+        # over-fetch, no second query.
+        udgaar_numbers = {nr for nr, row in vector_rows.items() if row.get("udgaar")}
+        fused = [nr for nr in fused if nr not in udgaar_numbers]
+    fused = fused[:limit]
     if not fused:
         return []
 

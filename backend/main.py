@@ -14,9 +14,10 @@ Endpoints:
     POST /api/reindex     background re-ingestion; progress via /api/health
 
 ``relevans`` is always the retrieval vector distance (ADR-0003, ADR-0007); the
-suggestion list is always the retrieval top-k in every mode. In AI modes the
-LLM only annotates each candidate (``begrundelse`` + ``handlingsfacet``) — it
-can never filter or reorder the list (ADR-0009).
+suggestion list is always the retrieval top-k in every mode, with udgåede emner
+filtered out of that pool (ticket 0015). In AI modes the LLM only annotates each
+candidate (``begrundelse`` + ``handlingsfacet``) — it can never filter or reorder
+the list (ADR-0009).
 """
 
 from __future__ import annotations
@@ -353,7 +354,14 @@ async def suggest(request: Request) -> dict:
 
     with db_connection() as conn:
         try:
-            candidates = retrieval.hybrid_search(conn, text, limit=limit)
+            # Ticket 0015: udgåede emner must never be suggested, and they must
+            # not reach the raw "Rå genfinding" data either — those are these
+            # same candidates. Dropping them inside retrieval (before
+            # llm.select_candidates) also keeps ADR-0009 intact: the model only
+            # ever sees, and can only ever annotate, active candidates.
+            candidates = retrieval.hybrid_search(
+                conn, text, limit=limit, exclude_udgaar=True
+            )
         except Exception as exc:  # noqa: BLE001 - embedding/DB failure is a 503
             raise HTTPException(
                 status_code=503, detail=f"retrieval failed: {type(exc).__name__}: {exc}"
@@ -439,7 +447,11 @@ def search(
 
     with db_connection() as conn:
         try:
-            results = retrieval.hybrid_search(conn, query, limit=limit)
+            # Browse path: udgåede emner stay searchable and badged — ticket
+            # 0015 scopes the hide rule to /api/suggest only.
+            results = retrieval.hybrid_search(
+                conn, query, limit=limit, exclude_udgaar=False
+            )
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(
                 status_code=503, detail=f"retrieval failed: {type(exc).__name__}: {exc}"

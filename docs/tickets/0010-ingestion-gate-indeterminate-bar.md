@@ -2,7 +2,7 @@
 
 # Ticket 0010: Ingestion-gate indeterminate loading bar
 
-**Status:** Open — implemented 2026-12-07 (commit `31ce193` + review fix `8ea88f3`), deployed; the live-demo box below is the only thing left. A determinate upgrade already exists (0011), so the sensible demo is the 0011 reindex run, which exercises this gate's fallback states too.
+**Status:** Closed 2026-12-08 — implemented 2026-12-07 (commit `31ce193` + review fix `8ea88f3`), deployed. The live demo is covered by Bjark's planned cold start before delivery: deleting the db volume + restarting triggers first-startup ingestion, which exercises this gate. No separate reindex demo remains.
 **Map:** [Build-readiness map](0000-build-readiness-map.md)
 
 ## Question
