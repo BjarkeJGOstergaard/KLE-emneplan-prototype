@@ -5,8 +5,10 @@ upload a document (or browse the tree) and get the five best-matching emner with
 chunks and a measured Relevans score.
 
 **Status: complete prototype pipeline** — ingestion (WP2), the six-endpoint API (WP3) and the
-Vue UI are in place. Retrieval is hybrid (pgvector + keyword); AI involvement is configurable and
-defaults to `off`, which is fully local and key-free (ADR-0007).
+Vue UI are in place. Retrieval is hybrid (pgvector + keyword); AI involvement is configurable,
+and the tracked `.env` ships the default `ollama` mode — a local chat model served by the bundled
+Ollama container, so the default still runs fully local and key-free (ADR-0007, shipped default
+per ADR-0011).
 
 ## Run
 
@@ -14,8 +16,8 @@ defaults to `off`, which is fully local and key-free (ADR-0007).
 docker compose up
 ```
 
-That is the whole setup: **no `.env`, no API key, no manual ingestion step, no manual model
-pull.** The stack is frontend on <http://localhost:8080>, API + interactive docs on
+That is the whole setup: **no configuration, no API key, no manual ingestion step, no manual
+model pull** — the tracked `.env` already selects the default local AI mode (`ollama`). The stack is frontend on <http://localhost:8080>, API + interactive docs on
 <http://localhost:8000> (`/docs`, status at `/api/health`), Ollama on :11434; Postgres stays
 internal (ADR-0001).
 
@@ -51,7 +53,7 @@ The **models are downloaded automatically** on the first `docker compose up` —
 hand. The backend checks Ollama's model list before it uses a model (one cheap `GET /api/tags`)
 and pulls what is missing: `bge-m3` (~1.2 GB) whenever the ingestion has to embed — i.e. always
 on a fresh clone — with progress lines like `[ollama] pull bge-m3: 50%` in the backend log, plus
-the chat model `gemma3:4b` (~3 GB) at startup when `LLM_PROVIDER=ollama`. The download runs inside
+the chat model `gemma3:4b` (~3 GB) at startup in the shipped default `ollama` mode. The download runs inside
 the first startup, so it takes longer than a warm start — that is expected and needs no
 interaction; subsequent starts reuse both the `db-data` volume and the `./.ollama-data` model
 store and go straight to the API.
@@ -64,13 +66,16 @@ already disk-cached, so nothing re-hits the public API — check `/api/health` u
 
 ### Environment variables
 
-Every setting has a code-level default, so `docker compose up` needs no configuration at all. A
-`.env` file is only for opting into another mode — `cp .env.example .env` (gitignored; keys go
-there only, never in code).
+Every setting has a code-level default, so `docker compose up` needs no configuration at all.
+The repo ships a **tracked `.env`** that selects the default AI mode: `LLM_PROVIDER=ollama`
+(local chat model via the bundled Ollama service — still fully local and key-free). Edit `.env`
+to switch modes; without the file the code-level default is `off`. The file is tracked, so a
+real `OPENAI_API_KEY` must never be committed there — keep keys in your environment, not in
+commits.
 
 | Variable | Default | When you set it |
 | --- | --- | --- |
-| `LLM_PROVIDER` | `off` | Only to change AI involvement: `off` (retrieval only, key-free), `ollama` (local chat model, still key-free) or `openai` (cloud). An unrecognised value degrades to `off`. |
+| `LLM_PROVIDER` | `ollama` (shipped `.env`) | Only to change AI involvement: `off` (retrieval only, key-free), `ollama` (local chat model — the shipped default) or `openai` (cloud, needs `OPENAI_API_KEY`). An unrecognised value degrades to `off`; without `.env` the code-level default is `off`. |
 | `OPENAI_API_KEY` | *(empty)* | **Only** when `LLM_PROVIDER=openai`. Never used for embedding — embeddings are always local. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Optional, `openai` mode with any OpenAI-compatible endpoint. |
 | `OPENAI_CHAT_MODEL` | `gpt-4o-mini` | Optional, `openai` mode. |

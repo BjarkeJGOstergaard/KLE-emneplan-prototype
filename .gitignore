@@ -1,4 +1,4 @@
-.env
+# .env is TRACKED (ships the default ollama mode, ADR-0011) - no longer ignored.
 .ollama-data/
 .smokecheck/
 __pycache__/

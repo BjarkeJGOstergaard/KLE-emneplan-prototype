@@ -2,9 +2,10 @@
 #
 # Ports: frontend :8080 · backend :8000 · postgres :5432 · ollama :11434
 #
-# Runs with no .env at all: every setting has a code-level default (LLM_PROVIDER=off,
-# bge-m3 embeddings), so a fresh clone is one `docker compose up` away. `.env` is
-# only needed to opt into another AI mode (`cp .env.example .env`).
+# A TRACKED .env ships the default mode: LLM_PROVIDER=ollama (local chat via the
+# ollama service, still key-free). Every setting also has a code-level default
+# (LLM_PROVIDER=off without the file), so a fresh clone is still one
+# `docker compose up` away; edit .env to switch AI mode.
 #
 # No pinned project name: Docker derives the project-scoped resources — containers, network,
 # the `db-data` volume and the build images — from the folder name, so every clone/checkout on

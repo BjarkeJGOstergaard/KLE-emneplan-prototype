@@ -170,7 +170,8 @@ def openai_api_key(environ: Mapping[str, str] | None = None) -> str:
     if not key:
         raise LlmError(
             f"LLM_PROVIDER=openai requires {DEFAULT_OPENAI_KEY_ENV} to be set "
-            "(env only, see .env.example)"
+            "(env only, see the tracked .env; if you switch to openai mode, "
+            "keep the real key out of commits)"
         )
     return key
 
