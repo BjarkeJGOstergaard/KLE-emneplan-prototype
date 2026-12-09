@@ -11,6 +11,14 @@
 //   Emne:       Suggestion + {vejledning, stikord, handlingsfacetter,
 //                             retskildereferencer} at the top level
 //   Hierarchy:  [{nr, titel, grupper: [{nr, titel, emner: [{nr, titel, udgaar}]}]}]
+//   SuggestResponse: {mode, notice, suggestions: Suggestion[], llmRanking:
+//                     Suggestion[]}
+//
+// `suggestions` is always the measured-distance order. `llmRanking` is the same
+// emner in the language model's own order (best first, ticket 0016 / ADR-0010)
+// and is only exposed in AI modes — off mode must never see a second ordering.
+
+import { isAiMode } from './modes.js'
 
 function asArray(value) {
   return Array.isArray(value) ? value : []
@@ -157,13 +165,20 @@ export function normaliseSuggestions(payload) {
  * Full /api/suggest payload: the suggestions plus the mode the run used and any
  * degradation notice. The notice tells the user the LLM failed after its retry
  * and the list is retrieval-only (ticket 0013) — it must never be dropped.
+ *
+ * `llmRanking` carries the model's own ordering (ticket 0016) and is empty
+ * unless an AI mode is active: off mode, a missing key and every degraded run
+ * (notice set) fall back to the single measured-distance list.
  */
 export function normaliseSuggestResponse(payload) {
   const source = isObject(payload) ? payload : {}
+  const mode = firstString(source.mode, source.provider) || 'off'
+  const rawRanking = asArray(firstDefined(source.llm_ranking, source.llm_raekkefoelge))
   return {
-    mode: firstString(source.mode, source.provider) || 'off',
+    mode,
     notice: firstString(source.notice, source.bemærkning),
     suggestions: normaliseSuggestions(source),
+    llmRanking: isAiMode(mode) ? rawRanking.map(normaliseSuggestion) : [],
   }
 }
 

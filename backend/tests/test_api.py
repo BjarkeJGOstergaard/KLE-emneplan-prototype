@@ -473,6 +473,217 @@ def test_suggest_off_mode_never_calls_an_llm(client, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# POST /api/suggest — dual ranking (ADR-0010, ticket 0016)
+# ---------------------------------------------------------------------------
+
+
+def test_suggest_off_mode_has_no_llm_ranking(client):
+    payload = suggest(client)
+    assert payload["mode"] == "off"
+    # Off mode's response is unchanged in shape (backward compatible).
+    assert set(payload) == {"mode", "suggestions"}
+    assert "llm_ranking" not in payload
+
+
+def test_suggest_llm_mode_serves_the_models_ranking_beside_the_vector_order(client, monkeypatch):
+    off_mode = suggest(client)["suggestions"]
+    order = [item["kle_nummer"] for item in off_mode]
+    model_order = list(reversed(order))
+
+    # The model answers in REVERSED order: that order is its ranking (ADR-0010).
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: full_coverage_answer(model_order)
+    )
+
+    payload = suggest(client)
+    # The vector-ordered list is untouched: same order, same shape (ADR-0009).
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == order
+
+    ranking = payload["llm_ranking"]
+    assert [item["kle_nummer"] for item in ranking] == model_order
+    # A reordering of the SAME emner — never a different selection.
+    assert sorted(item["kle_nummer"] for item in ranking) == sorted(order)
+    assert "notice" not in payload
+
+    for item in ranking:
+        # Every emne keeps its annotation and its full evidence block.
+        assert item["begrundelse"] == f"Vurdering af {item['kle_nummer']}."
+        assert item["handlingsfacet"] is None
+        assert item["udgaar"] is False
+        assert set(item["evidence"]) == {
+            "vejledning",
+            "stikord",
+            "handlingsfacetter",
+            "retskildereferencer",
+            "matched_text",
+        }
+
+
+def test_suggest_llm_ranking_carries_the_measured_relevans(client, monkeypatch):
+    off_mode = suggest(client)["suggestions"]
+    relevans_by_number = {item["kle_nummer"]: item["relevans"] for item in off_mode}
+    model_order = list(reversed(list(relevans_by_number)))
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: full_coverage_answer(model_order)
+    )
+
+    ranking = suggest(client)["llm_ranking"]
+    # relevans is the measured vector distance in BOTH columns — including the
+    # less flattering, larger values the model's ranking pushes to the top.
+    for item in ranking:
+        assert item["relevans"] == relevans_by_number[item["kle_nummer"]]
+    assert ranking[0]["relevans"] == max(relevans_by_number.values())
+    assert ranking[0]["relevans"] > off_mode[0]["relevans"]
+
+
+def test_suggest_llm_failure_has_no_llm_ranking(client, monkeypatch):
+    baseline = suggest(client)["suggestions"]
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: "Det kan jeg ikke svare på."
+    )
+
+    payload = suggest(client)
+    assert "llm_ranking" not in payload  # degraded run: one column only
+    assert "notice" in payload
+    assert payload["suggestions"] == baseline  # nothing annotated, nothing reordered
+
+
+def test_suggest_llm_ranking_also_excludes_udgaar_emner(client, monkeypatch):
+    # Ticket 0015 holds for both orderings: the pool is filtered before the LLM
+    # ever sees it, so the second column cannot revive a retired emne either.
+    query = "befordring til svømmeundervisning"
+    order = [item["kle_nummer"] for item in suggest(client, query)["suggestions"]]
+
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(
+        llm, "chat_ollama", lambda messages, **kwargs: full_coverage_answer(list(reversed(order)))
+    )
+
+    payload = suggest(client, query)
+    assert payload["llm_ranking"]  # the feature is active for this query too
+    for key in ("suggestions", "llm_ranking"):
+        numbers = [item["kle_nummer"] for item in payload[key]]
+        assert "17.21.02" not in numbers
+        assert all(item["udgaar"] is False for item in payload[key])
+
+
+def test_suggest_openai_mode_also_serves_the_models_ranking(client, monkeypatch):
+    order = [item["kle_nummer"] for item in suggest(client)["suggestions"]]
+    model_order = list(reversed(order))
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(
+        llm, "chat_openai", lambda messages, **kwargs: full_coverage_answer(model_order)
+    )
+
+    payload = suggest(client)
+    assert payload["mode"] == "openai"
+    assert [item["kle_nummer"] for item in payload["suggestions"]] == order
+    assert [item["kle_nummer"] for item in payload["llm_ranking"]] == model_order
+
+
+# ---------------------------------------------------------------------------
+# build_suggestions (seam 1): the dual-ranking contract as a pure function
+# ---------------------------------------------------------------------------
+
+
+PURE_CANDIDATES = [
+    {
+        "kle_nummer": "17.21.01",
+        "emne_titel": "Skolebuskørsel",
+        "relevans": 0.12,
+        "udgaar": False,
+    },
+    {
+        "kle_nummer": "17.22.01",
+        "emne_titel": "Budgetopfølgning",
+        "relevans": 0.44,
+        "udgaar": False,
+    },
+]
+
+
+def fake_selection(numbers):
+    return [
+        {"kle_nummer": nr, "handlingsfacet": None, "begrundelse": f"Vurdering af {nr}."}
+        for nr in numbers
+    ]
+
+
+def test_build_suggestions_off_mode_returns_no_llm_ranking(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("off mode must not call the LLM")
+
+    monkeypatch.setattr(llm, "select_candidates", forbidden)
+
+    suggestions, llm_ranking, notice = main_module.build_suggestions(
+        "Klage over skolebussen", PURE_CANDIDATES, provider="off"
+    )
+    assert [item["kle_nummer"] for item in suggestions] == ["17.21.01", "17.22.01"]
+    assert llm_ranking is None
+    assert notice is None
+    assert all(item["begrundelse"] is None for item in suggestions)
+
+
+def test_build_suggestions_returns_both_orderings(monkeypatch):
+    monkeypatch.setattr(
+        llm,
+        "select_candidates",
+        lambda document_text, candidates, **kwargs: fake_selection(["17.22.01", "17.21.01"]),
+    )
+
+    suggestions, llm_ranking, notice = main_module.build_suggestions(
+        "Klage over skolebussen", PURE_CANDIDATES, provider="ollama"
+    )
+    assert notice is None
+    # The suggestion list stays in retrieval order, with annotations applied.
+    assert [item["kle_nummer"] for item in suggestions] == ["17.21.01", "17.22.01"]
+    assert all(item["begrundelse"] for item in suggestions)
+    # The ranking is the SAME objects in the model's order.
+    assert [item["kle_nummer"] for item in llm_ranking] == ["17.22.01", "17.21.01"]
+    assert llm_ranking[0] is suggestions[1]
+    assert llm_ranking[1] is suggestions[0]
+
+
+def test_build_suggestions_degrades_with_the_danish_notice(monkeypatch):
+    def boom(document_text, candidates, **kwargs):
+        raise llm.LlmError("nope")
+
+    monkeypatch.setattr(llm, "select_candidates", boom)
+
+    suggestions, llm_ranking, notice = main_module.build_suggestions(
+        "Klage over skolebussen", PURE_CANDIDATES, provider="ollama"
+    )
+    assert llm_ranking is None
+    assert notice is not None and "kun baseret på søgningen" in notice
+    assert [item["kle_nummer"] for item in suggestions] == ["17.21.01", "17.22.01"]
+    assert all(item["begrundelse"] is None for item in suggestions)
+
+
+def test_build_suggestions_refuses_a_partial_ranking(monkeypatch):
+    # Defensive branch: a shorter llm_ranking would be a silent lie, so it is
+    # dropped (and the vector-ordered list is served alone).
+    monkeypatch.setattr(
+        llm,
+        "select_candidates",
+        lambda document_text, candidates, **kwargs: fake_selection(["17.22.01"]),
+    )
+
+    suggestions, llm_ranking, notice = main_module.build_suggestions(
+        "Klage over skolebussen", PURE_CANDIDATES, provider="ollama"
+    )
+    assert llm_ranking is None
+    assert notice is None
+    assert len(suggestions) == 2
+
+
+# ---------------------------------------------------------------------------
 # GET /api/hierarchy
 # ---------------------------------------------------------------------------
 

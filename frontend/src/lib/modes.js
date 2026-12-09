@@ -16,7 +16,7 @@ export const MODE_SHORT = {
 const AI_NOTE =
   'Sprogmodellen vurderer alle fem kandidater og skriver en begrundelse for hver. Relevans er stadig vektorafstand.'
 const AI_SUB =
-  'Sprogmodellen vurderer alle fem kandidater og skriver en begrundelse for hver. Bredere relevans-bar = kortere vektorafstand.'
+  'Sprogmodellen vurderer alle fem kandidater og skriver en begrundelse for hver. "Sprogmodel-vurdering"-kolonnen viser modellens egen rangering — relevans-baren er stadig målt vektorafstand.'
 const OFF_SUB =
   'Rene søgeresultater. Ingen begrundelse, ingen sprogmodel. Bredere relevans-bar = kortere vektorafstand.'
 

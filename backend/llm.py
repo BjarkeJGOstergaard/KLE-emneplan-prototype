@@ -1,11 +1,16 @@
-"""LLM layer: the annotation contract (ticket 0012/0013, ADR-0009).
+"""LLM layer: the annotation contract (ticket 0012/0013, ADR-0009/0010).
 
 The LLM has exactly one job here: **annotate every retrieved candidate**. It
-never searches, never filters, never reorders, and never reports a relevance
-score — ``relevans`` is always the retrieval vector distance (ADR-0003,
-ADR-0009). The suggestion list is the retrieval top-k in every mode; what the
-model returns only adds text (``begrundelse``) and possibly a
-``handlingsfacet`` to each candidate.
+never searches, never filters and never reports a relevance score —
+``relevans`` is always the retrieval vector distance (ADR-0003, ADR-0009). The
+suggestion list is the retrieval top-k in every mode; what the model returns
+only adds text (``begrundelse``) and possibly a ``handlingsfacet`` to each
+candidate.
+
+The order of the model's answer array is its own ranking, best first
+(ADR-0010, ticket 0016). The caller presents that ordering *next to* the
+retrieval ordering; it can never change the vector-ordered suggestion list —
+ADR-0009's annotate-never-filters contract stands unchanged.
 
 Contract (ADR-0009)
 -------------------
@@ -110,8 +115,9 @@ SYSTEM_PROMPT = (
     '"begrundelse": "kort dansk begrundelse"}]\n'
     "Der skal være præcis ét objekt per kandidat, med samme KLE-numre som listen. "
     "Begrundelsen er obligatorisk for hver eneste kandidat: skriv kort, hvorfor emnet "
-    "passer på dokumentet — eller hvorfor det ikke gør. Rækkefølgen i dit svar er "
-    "ligegyldig, systemet rangerer selv. Du må ikke vurdere, hvor sikker en kandidat er."
+    "passer på dokumentet — eller hvorfor det ikke gør. Rækkefølgen i dit svar ER "
+    "din vurdering: placér den bedst passende kandidat først, derefter den "
+    "næstbedste, og så fremdeles. Du må ikke vurdere, hvor sikker en kandidat er."
 )
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -258,7 +264,8 @@ def build_messages(
         "med en begrundelse for hver. Begrundelsen må gerne sige, at emnet ikke "
         "passer. Angiv et handlingsfacet-nummer fra emnets handlingsfacetter, "
         "eller null hvis intet passer.\n"
-        "Rækkefølgen i dit svar er ligegyldig. Svar kun med JSON-listen."
+        "Ranger kandidaterne i dit svar bedst først — rækkefølgen ER din vurdering. "
+        "Svar kun med JSON-listen."
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -421,22 +428,30 @@ def coverage_problem(
     return "; ".join(parts) + "."
 
 
-def correction_message(problem: str, candidates: Sequence[Mapping[str, Any]]) -> str:
+def correction_message(
+    problem: str,
+    candidates: Sequence[Mapping[str, Any]],
+    selection: Sequence[Mapping[str, Any]] | None = None,
+) -> str:
     """The Danish user message sent on a corrective retry (ticket 0013).
 
     Small models anchor on their previous (wrong) output at temperature 0, so
     naming the missing numbers is not enough — the retry hands them a complete
     JSON skeleton with the candidate numbers already filled in, and the only
     remaining job is writing the begrundelser.
+
+    ``selection`` is the model's own validated answer from the failed attempt.
+    When it is non-empty, the skeleton lists those numbers FIRST, in the order
+    the model produced them, followed by the remaining candidates in the given
+    candidate order: the answer array *is* the model's ranking (ADR-0010,
+    ticket 0016), so the retry must not silently flatten it into retrieval
+    order. With no usable selection the skeleton keeps the candidate order.
     """
+    ordered_numbers = _skeleton_numbers(candidates, selection)
     skeleton = json.dumps(
         [
-            {
-                "kle_nummer": str(candidate.get("kle_nummer")),
-                "handlingsfacet": None,
-                "begrundelse": "...",
-            }
-            for candidate in candidates
+            {"kle_nummer": kle_nummer, "handlingsfacet": None, "begrundelse": "..."}
+            for kle_nummer in ordered_numbers
         ],
         ensure_ascii=False,
     )
@@ -446,8 +461,24 @@ def correction_message(problem: str, candidates: Sequence[Mapping[str, Any]]) ->
         "begrundelse (og evt. et handlingsfacet-nummer fra emnets facetter) og "
         "IKKE ændrer KLE-numrene:\n"
         f"{skeleton}\n"
+        "Behold rækkefølgen som vist — din rangering skal overleve dette svar.\n"
         "Ingen forklaring uden for JSON."
     )
+
+
+def _skeleton_numbers(
+    candidates: Sequence[Mapping[str, Any]],
+    selection: Sequence[Mapping[str, Any]] | None,
+) -> list[str]:
+    """Numbers for the retry skeleton: the model's order first, then the rest."""
+    remaining = [str(candidate.get("kle_nummer")) for candidate in candidates]
+    numbers: list[str] = []
+    for item in selection or []:
+        number = str(item.get("kle_nummer"))
+        if number in remaining and number not in numbers:
+            numbers.append(number)
+    numbers.extend(number for number in remaining if number not in numbers)
+    return numbers
 
 
 # ---------------------------------------------------------------------------
@@ -547,11 +578,17 @@ def select_candidates(
 ) -> list[dict[str, Any]]:
     """Full contract: prompt -> chat -> parse -> validate -> (retry once) -> validate.
 
-    Returns one validated annotation per candidate (ADR-0009) — the caller
-    maps them back onto the retrieval ranking; the model's order is ignored.
+    Returns one validated annotation per candidate, **in the model's own answer
+    array order** — that order is the model's ranking, best first (ADR-0010,
+    ticket 0016). The list is never reordered here: the caller maps the
+    annotations onto the retrieval ranking AND uses the list order as the
+    second presentation order (the vector-ordered suggestion list itself is
+    untouchable, ADR-0009).
     Raises :class:`LlmError` when the answer is still incomplete after
     :data:`MAX_ATTEMPTS` attempts; the caller then falls back to the
     un-annotated retrieval ranking with a visible notice (ticket 0013).
+    The one corrective retry preserves the model's order: its JSON skeleton
+    lists the numbers the model already returned first, in the model's order.
     ``off`` is not a valid provider here — the caller must not call the LLM at
     all in off mode.
     """
@@ -568,13 +605,19 @@ def select_candidates(
     messages = build_messages(document_text, shown, limit=limit)
     problem: str | None = None
     raw_answer = ""
+    selection: list[dict[str, Any]] = []
 
     for _attempt in range(MAX_ATTEMPTS):
         if problem is not None:  # corrective retry: show the model its mistake
             messages = [
                 *messages,
                 {"role": "assistant", "content": raw_answer},
-                {"role": "user", "content": correction_message(problem, shown)},
+                {
+                    "role": "user",
+                    # Pass the model's own order so the skeleton does not
+                    # flatten its ranking into retrieval order (ticket 0016).
+                    "content": correction_message(problem, shown, selection=selection),
+                },
             ]
 
         if provider == "ollama":
@@ -589,6 +632,7 @@ def select_candidates(
             parsed = extract_json(raw_answer)
         except LlmError as exc:
             problem = f"det var ikke gyldig JSON ({exc})"
+            selection = []  # a parse failure carries no model order
             continue
 
         selection = normalise_selection(parsed, shown, limit=limit)

@@ -16,8 +16,11 @@ Endpoints:
 ``relevans`` is always the retrieval vector distance (ADR-0003, ADR-0007); the
 suggestion list is always the retrieval top-k in every mode, with udgåede emner
 filtered out of that pool (ticket 0015). In AI modes the LLM only annotates each
-candidate (``begrundelse`` + ``handlingsfacet``) — it can never filter or reorder
-the list (ADR-0009).
+candidate (``begrundelse`` + ``handlingsfacet``) — it can never filter the list
+(ADR-0009). The order of the model's answer array is its own ranking, so in AI
+modes ``POST /api/suggest`` additionally carries ``llm_ranking``: the model's
+best-first ordering of the *same* emner, next to the measured-distance order
+(ADR-0010, ticket 0016). ``suggestions`` keeps the retrieval order unchanged.
 """
 
 from __future__ import annotations
@@ -276,26 +279,32 @@ def build_suggestions(
     *,
     provider: str | None = None,
     client: Any = None,
-) -> tuple[list[dict[str, Any]], str | None]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None, str | None]:
     """Merge retrieval results with the LLM's per-candidate annotations (ADR-0009).
 
-    The suggestion list is ALWAYS the retrieval ranking, in measured-distance
-    order — the LLM cannot filter, drop or reorder it. In AI modes it supplies a
-    mandatory Danish ``begrundelse`` and an optional ``handlingsfacet`` for every
-candidate (ticket 0012); ``off`` skips the call entirely (ADR-0007).
+    Returns ``(suggestions, llm_ranking, notice)``.
+
+    ``suggestions`` is ALWAYS the retrieval ranking, in measured-distance order —
+    the LLM cannot filter, drop or reorder it, and its shape is unchanged (off
+    mode's response stays byte-identical to before, ticket 0016). In AI modes it
+    supplies a mandatory Danish ``begrundelse`` and an optional
+    ``handlingsfacet`` for every candidate (ticket 0012); ``off`` skips the call
+    entirely (ADR-0007).
+
+    ``llm_ranking`` is the model's own ranking: the SAME suggestion objects,
+    reordered by the array order of its answer, best first (ADR-0010, ticket
+    0016). It is ``None`` in ``off`` mode and after any LLM failure.
 
     Any LLM failure — including an answer that stays incomplete after its one
     corrective retry — degrades to the un-annotated retrieval list plus a
     user-facing notice: the product must stay useful *and* visibly say so
-    (ticket 0013, ADR-0006).
-
-    Returns ``(suggestions, notice)`` where ``notice`` is ``None`` on a clean run.
+    (ticket 0013, ADR-0006). ``notice`` is ``None`` on a clean run.
     """
     provider = provider or llm.active_provider()
     suggestions = [retrieval.suggestion_from_emne(candidate) for candidate in candidates]
 
     if provider == "off" or not candidates:
-        return suggestions, None
+        return suggestions, None, None
 
     try:
         selection = llm.select_candidates(
@@ -306,7 +315,7 @@ candidate (ticket 0012); ``off`` skips the call entirely (ADR-0007).
             limit=CANDIDATE_LIMIT,
         )
     except llm.LlmError:
-        return suggestions, (
+        return suggestions, None, (
             "Sprogmodellen kunne ikke bruges til dette dokument — "
             "forslagene er derfor kun baseret på søgningen."
         )
@@ -314,11 +323,25 @@ candidate (ticket 0012); ``off`` skips the call entirely (ADR-0007).
     by_number = {item["kle_nummer"]: item for item in selection}
     for suggestion in suggestions:  # retrieval order IS the presentation order
         annotation = by_number.get(suggestion["kle_nummer"])
-        if annotation is None:  # defensive: select_candidates guarantees coverage
+        if annotation is None:
             continue
         suggestion["handlingsfacet"] = annotation.get("handlingsfacet")
         suggestion["begrundelse"] = annotation.get("begrundelse")
-    return suggestions, None
+
+    # ADR-0010 / ticket 0016: the model's answer array order is its own
+    # ranking, best first. llm_ranking is the SAME suggestion objects,
+    # reordered by that judgment — never a different selection.
+    by_suggestion = {suggestion["kle_nummer"]: suggestion for suggestion in suggestions}
+    llm_ranking = [
+        by_suggestion[item["kle_nummer"]]
+        for item in selection
+        if item["kle_nummer"] in by_suggestion
+    ]
+    # Defensive: only serve a full reordering of the same emner. Coverage
+    # (ADR-0009) guarantees this, but a shorter list would be a silent lie.
+    if len(llm_ranking) != len(suggestions):
+        return suggestions, None, None
+    return suggestions, llm_ranking, None
 
 
 # ---------------------------------------------------------------------------
@@ -367,8 +390,13 @@ async def suggest(request: Request) -> dict:
                 status_code=503, detail=f"retrieval failed: {type(exc).__name__}: {exc}"
             ) from exc
 
-    suggestions, notice = build_suggestions(text, candidates, provider=provider)
+    suggestions, llm_ranking, notice = build_suggestions(text, candidates, provider=provider)
     payload: dict = {"mode": provider, "suggestions": suggestions}
+    # ADR-0010 / ticket 0016: the model's own best-first ordering of the same
+    # emner. Only present on a clean AI-mode run, so off mode's response is
+    # unchanged and a degraded run falls back to the single vector column.
+    if llm_ranking is not None:
+        payload["llm_ranking"] = llm_ranking
     if notice:
         payload["notice"] = notice
     if filename:

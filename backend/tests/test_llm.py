@@ -185,6 +185,16 @@ def test_build_messages_has_system_and_user_with_document_and_candidates():
     assert "begrundelse" in messages[0]["content"]
 
 
+def test_build_messages_demands_a_best_first_answer():
+    # Ticket 0016 / ADR-0010: the answer array order IS the model's ranking, so
+    # the prompt must ask for best-first ordering — not call order irrelevant.
+    messages = llm.build_messages("Klage over skolebussen", CANDIDATES)
+    system, user = messages[0]["content"], messages[1]["content"]
+    assert "bedst" in system and "bedst" in user
+    for content in (system, user):
+        assert "Rækkefølgen i dit svar er ligegyldig" not in content
+
+
 # ---------------------------------------------------------------------------
 # Robust JSON parsing
 # ---------------------------------------------------------------------------
@@ -424,6 +434,45 @@ def test_select_candidates_raises_after_the_corrective_retry_fails():
     assert len(client.requests) == llm.MAX_ATTEMPTS
 
 
+def test_select_candidates_keeps_the_models_array_order():
+    # Ticket 0016: the validated selection comes back in the model's own order
+    # (its ranking, best first) — normalise_selection must not sort it.
+    answer = json.dumps(
+        [
+            {"kle_nummer": "17.22.01", "handlingsfacet": None, "begrundelse": "Budget først."},
+            {"kle_nummer": "17.21.01", "handlingsfacet": "A26", "begrundelse": "Skolebus."},
+        ]
+    )
+    client = RecordingClient({"message": {"content": answer}})
+    selection = llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama")
+    assert [item["kle_nummer"] for item in selection] == ["17.22.01", "17.21.01"]
+    assert all(item["begrundelse"] for item in selection)
+    assert len(client.requests) == 1
+
+
+def test_select_candidates_retry_preserves_the_models_order():
+    # The corrective retry must not flatten the model's ranking back into
+    # retrieval order: its JSON skeleton lists 17.22.01 (the model's top pick)
+    # before 17.21.01, and the message says to keep that order (ticket 0016).
+    partial = json.dumps(
+        [{"kle_nummer": "17.22.01", "handlingsfacet": None, "begrundelse": "Budget først."}]
+    )
+    client = RecordingClient(
+        [
+            {"message": {"content": partial}},
+            {"message": {"content": full_answer()}},
+        ]
+    )
+    llm.select_candidates("noget", CANDIDATES, client=client, provider="ollama")
+    assert len(client.requests) == 2
+    retry_message = client.requests[1]["json"]["messages"][-1]["content"]
+    skeleton = retry_message[retry_message.index("[{") :]
+    assert skeleton.index("17.22.01") < skeleton.index("17.21.01")
+    assert "Behold rækkefølgen som vist" in retry_message
+    # The rest of the old contract is untouched: the numbers must not change.
+    assert "IKKE ændrer KLE-numrene" in retry_message
+
+
 def test_select_candidates_refuses_to_run_in_off_mode():
     with pytest.raises(llm.LlmError):
         llm.select_candidates("noget", CANDIDATES, provider="off")
@@ -469,3 +518,24 @@ def test_correction_message_lists_every_candidate_number():
     message = llm.correction_message("dit svar manglede kandidaterne 17.22.01.", CANDIDATES)
     assert "17.21.01" in message and "17.22.01" in message
     assert "JSON" in message
+
+
+def test_correction_message_without_a_selection_keeps_the_candidate_order():
+    # No model order to preserve (first attempt failed to parse): today's
+    # behaviour — the skeleton follows the candidate order it was given.
+    message = llm.correction_message("det var ikke gyldig JSON.", CANDIDATES)
+    skeleton = message[message.index("[{") :]
+    assert skeleton.index("17.21.01") < skeleton.index("17.22.01")
+    # An empty selection is the same as none.
+    assert (
+        llm.correction_message("det var ikke gyldig JSON.", CANDIDATES, selection=[])
+        == message
+    )
+
+
+def test_correction_message_with_a_selection_lists_the_models_numbers_first():
+    selection = [{"kle_nummer": "17.22.01", "handlingsfacet": None, "begrundelse": "Budget."}]
+    message = llm.correction_message("mangler 17.21.01.", CANDIDATES, selection=selection)
+    skeleton = message[message.index("[{") :]
+    assert skeleton.index("17.22.01") < skeleton.index("17.21.01")
+    assert "Behold rækkefølgen som vist" in message

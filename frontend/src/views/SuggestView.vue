@@ -7,8 +7,12 @@ import { toBarWidths } from '../lib/relevance'
 import DocumentInput from '../components/DocumentInput.vue'
 import SuggestionCard from '../components/SuggestionCard.vue'
 
-// Feature 1: document → ranked KLE suggestions. The list is always the
-// retrieval top-k in every mode (ADR-0009); the LLM only annotates. The view
+// Feature 1: document → ranked KLE suggestions. `suggestions` is always the
+// retrieval top-k in distance order (ADR-0009); the LLM only annotates. In AI
+// modes the backend additionally returns the same emner in the model's own order
+// and the view shows both columns side by side (ADR-0010): "Vektorgenfinding
+// (afstand)" and "Sprogmodel-vurdering". Off mode, a missing ranking and every
+// degraded run keep the single measured column exactly as before. The view
 // additionally shows the raw retrieval ("Rå genfinding") whenever an AI mode
 // annotated the list, so the user always sees what the search itself found.
 const props = defineProps({
@@ -19,6 +23,7 @@ const props = defineProps({
 const emit = defineEmits(['suggested'])
 
 const suggestions = ref([])
+const llmRanking = ref([])
 const loading = ref(false)
 const error = ref('')
 const hasRun = ref(false)
@@ -33,6 +38,20 @@ const displayMode = computed(() => runMode.value || props.mode)
 
 // Relevans is normalised across the current result set: shortest distance = widest bar.
 const barWidths = computed(() => toBarWidths(suggestions.value))
+
+// Both columns show the same five emner, so the bar width is resolved per emne
+// (`key`) and reused in both — the LLM column never shows a flattering re-scale.
+const barWidthByKey = computed(() => {
+  const widths = barWidths.value
+  const map = {}
+  suggestions.value.forEach((suggestion, index) => {
+    map[suggestion.key] = widths[index] ?? 0
+  })
+  return map
+})
+
+// Two columns only when an AI mode produced a second ordering (ticket 0016).
+const showDualColumns = computed(() => isAiMode(displayMode.value) && llmRanking.value.length > 0)
 
 // Rå genfinding shows the measured distance as a number (comma decimal, Danish UI).
 function formatDistance(relevans) {
@@ -49,12 +68,14 @@ async function runSuggest({ text, file }) {
     const payload = await suggest({ text, file })
     const result = normaliseSuggestResponse(payload)
     suggestions.value = result.suggestions
+    llmRanking.value = result.llmRanking
     runMode.value = result.mode
     notice.value = result.notice
     showRawRetrieval.value = false
     hasRun.value = true
   } catch (err) {
     suggestions.value = []
+    llmRanking.value = []
     runMode.value = ''
     notice.value = ''
     error.value = describeError(err, 'Forslagene kunne ikke hentes.')
@@ -89,14 +110,44 @@ async function runSuggest({ text, file }) {
         {{ hasRun ? 'Ingen forslag på dette dokument. Prøv en anden tekst eller fil.' : 'Ingen forslag endnu.' }}
       </p>
 
-      <SuggestionCard
-        v-for="(suggestion, index) in suggestions"
-        :key="suggestion.key ?? index"
-        :suggestion="suggestion"
-        :bar-width="barWidths[index] ?? 0"
-        :rank="index + 1"
-        :mode="displayMode"
-      />
+      <div v-if="showDualColumns" class="ranking-columns">
+        <div class="ranking-column">
+          <h3 class="ranking-heading">Vektorgenfinding (afstand)</h3>
+          <SuggestionCard
+            v-for="(suggestion, index) in suggestions"
+            :key="suggestion.key ?? index"
+            :suggestion="suggestion"
+            :bar-width="barWidthByKey[suggestion.key] ?? 0"
+            :rank="index + 1"
+            :mode="displayMode"
+          />
+        </div>
+        <div class="ranking-column">
+          <h3 class="ranking-heading">
+            Sprogmodel-vurdering
+            <span class="badge">{{ modeShort(displayMode) }}</span>
+          </h3>
+          <SuggestionCard
+            v-for="(suggestion, index) in llmRanking"
+            :key="suggestion.key ?? index"
+            :suggestion="suggestion"
+            :bar-width="barWidthByKey[suggestion.key] ?? 0"
+            :rank="index + 1"
+            :mode="displayMode"
+          />
+        </div>
+      </div>
+
+      <template v-else>
+        <SuggestionCard
+          v-for="(suggestion, index) in suggestions"
+          :key="suggestion.key ?? index"
+          :suggestion="suggestion"
+          :bar-width="barWidths[index] ?? 0"
+          :rank="index + 1"
+          :mode="displayMode"
+        />
+      </template>
 
       <div v-if="isAiMode(displayMode) && suggestions.length" class="raw-retrieval">
         <button

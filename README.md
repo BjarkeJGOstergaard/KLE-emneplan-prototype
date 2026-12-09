@@ -32,8 +32,13 @@ images.
 `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up` and Ollama runs on the GPU
 — first-run bge-m3 embedding takes minutes instead of ~30 min, and the chat model answers faster
 too. Plain `docker compose up` is always CPU-only: a Compose GPU reservation is mandatory and
-would break hosts without an NVIDIA GPU, so it lives in the opt-in overlay file. Verify in the
-ollama logs: `inference compute id=cuda` (GPU) vs `id=cpu`.
+would break hosts without an NVIDIA GPU, so it lives in the opt-in overlay file. **Verify after
+every GPU start** — on at least one observed machine/Compose combination the overlay was
+silently not applied and the stack ran CPU-only with no error: run
+`python backend/scripts/check_gpu.py` (checks the ollama container's nvidia device reservation
+and the log line `inference compute id=cuda` vs `id=cpu`); if the reservation is missing, stop
+the stack (`docker compose -f docker-compose.yml -f docker-compose.gpu.yml down`) and start it
+again with the same two-file command.
 
 First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
 embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
@@ -99,11 +104,14 @@ architecture decision records during development.
 - **Hybrid retrieval, fused with RRF** (ADR-0003): pgvector cosine distance over local embeddings
   + keyword/structured matching, fused to decide *which* emner enter the top-5 candidate set.
   Presentation order then follows the measured distance, so the list can never contradict its own
-  Relevans bars.
+  Relevans bars; in AI modes the LLM's own ordering of the same five emner is shown beside it
+  (ADR-0010).
 - **The LLM annotates, never filters** (ADR-0009). The suggestion list is always the retrieval
   top-5, in every mode. In `ollama`/`openai` mode the model writes a mandatory Danish
   `begrundelse` (which may be negative) and optionally a `handlingsfacet`; it can never drop, add
-  or reorder emner, and invented KLE numbers are discarded.
+  or reorder emner, and invented KLE numbers are discarded. In AI modes its own best-first
+  ordering of those same five emner is shown as a second column (ADR-0010) — never by changing the
+  distance-ordered list.
 - **Local-first embeddings** (ADR-0008). `bge-m3` (1024 dims, multilingual) served by the Ollama
   compose service — one service, two uses. There is no cloud embedding path, which is what makes
   the default mode genuinely key-free.
@@ -112,7 +120,14 @@ architecture decision records during development.
 - **Transparency before polish** (ADR-0006): Relevans is always the measured retrieval distance,
   never an LLM self-assessment; evidence chunks and the raw retrieval list ("Rå genfinding") stay
   visible; a `begrundelse` is a hard requirement (ticket 0013) — an invalid model answer gets one
-  corrective retry, and only then a visible Danish degradation notice replaces the reasoning.
+  corrective retry, and only then a visible Danish degradation notice replaces the reasoning. In
+  AI modes the Forslag view goes further and shows both orderings side by side:
+  "Vektorgenfinding (afstand)" (the measured distance, the default order) and
+  "Sprogmodel-vurdering" (the model's own best-first ranking of the same five emner, its answer
+  array order — ADR-0010). Each column carries the same begrundelser, evidence and *measured*
+  relevans bars, so a disagreement between the two signals is visible at a glance rather than
+  silently overridden by one of them; a model failure still degrades to the single
+  distance-ordered column with a visible Danish notice.
 - **Runtime ingestion, no live API traffic** (ADR-0002): the KLE XML is fetched once at first
   startup, cached on disk and in `db-data`; all queries run against local pgvector.
 - **No LangChain** (ADR-0008): the hybrid SQL and the constrained-candidate prompt are
@@ -201,5 +216,5 @@ backend/         FastAPI app
   tests/         offline unit + API tests (fake embedder, in-memory store)
 ```
 
-Architecture decisions were recorded as ADRs (0001–0009) during development; the
+Architecture decisions were recorded as ADRs (0001–0010) during development; the
 begrundelse-guaranteed suggestion flow is described in the sections above.

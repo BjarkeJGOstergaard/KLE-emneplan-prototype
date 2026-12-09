@@ -516,6 +516,46 @@ input:disabled {
   margin-bottom: 14px;
 }
 
+/* ---------- Forslag: dual ranking columns (ticket 0016 / ADR-0010) ----------
+   Same five emner, two orderings: measured distance on the left, the language
+   model's own judgment on the right. Only rendered in AI modes with a second
+   ordering; the single column stays byte-identical to before. */
+.ranking-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  align-items: start;
+  margin-top: 4px;
+}
+
+.ranking-column {
+  min-width: 0;
+}
+
+/* Column heading matches the section headings used elsewhere in the results
+   column, but stays a step below the view's own h2. The mode badge in the
+   "Sprogmodel-vurdering" heading reuses the shared .badge class. */
+.ranking-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+  margin-bottom: 12px;
+}
+
+.ranking-heading .badge {
+  font-size: 10.5px;
+  padding: 0 6px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .card {
   border: 1px solid var(--line);
   background: #fff;
@@ -1008,6 +1048,10 @@ input:disabled {
 
 @media (max-width: 980px) {
   .browse-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ranking-columns {
     grid-template-columns: 1fr;
   }
 }

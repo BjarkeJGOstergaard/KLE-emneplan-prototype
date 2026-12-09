@@ -20,3 +20,6 @@ file-permissions.yaml
 /GLOSSARY.md
 /docs/
 /documents/
+
+# Local cold-start test clone — never published.
+/kle-test/
