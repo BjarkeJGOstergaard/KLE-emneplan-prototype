@@ -26,6 +26,7 @@ from scripts.ingest_kle import (
     parse_emneplan,
     parse_handlingsfacetter,
 )
+from ollama_admin import OllamaModelError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -476,6 +477,10 @@ def _install_offline_pipeline(monkeypatch, tmp_path, *, fail_progress: bool = Fa
         "store_chunks",
         lambda connection, chunks, embeddings, log=print: len(chunks),
     )
+    # The model-install gate is exercised on its own (tests/test_ollama_admin.py);
+    # here it must not reach the network. Individual tests re-patch it when they
+    # assert on the ordering or on a pull failure.
+    monkeypatch.setattr(ingest_kle, "ensure_model", lambda *args, **kwargs: False)
 
     # fetch_xml reuses the raw-XML cache, so nothing reaches api.kle-online.dk.
     (tmp_path / "emneplan.xml").write_bytes((FIXTURES / "emneplan_sample.xml").read_bytes())
@@ -527,6 +532,57 @@ def test_run_ingestion_records_progress_meta_per_batch(offline_pipeline):
     # Done status still lands last and carries the run summary.
     assert offline_pipeline.writes[-1]["status"] == db.STATUS_DONE
     assert offline_pipeline.meta["emner"] == "4"
+
+
+# ---------------------------------------------------------------------------
+# Model-install gate on the ingestion path
+#
+# A fresh clone has an empty Ollama model store and Ollama never auto-pulls, so
+# the embed step must ensure bge-m3 first (previously the whole first startup
+# died on an HTTP 404 from /api/embed). The gate itself is unit-tested in
+# tests/test_ollama_admin.py; here we only assert that ingestion calls it, in
+# the right place, and that a pull failure lands in the normal failure path.
+# ---------------------------------------------------------------------------
+
+
+def test_run_ingestion_ensures_the_embed_model_before_embedding(offline_pipeline, monkeypatch):
+    events: list[str] = []
+    logs: list[str] = []
+    real_embed_texts = ingest_kle.embed_texts  # the fixture's small-batch wrapper
+
+    def fake_ensure(host, model, **kwargs):
+        events.append(f"ensure:{model}")
+        return True
+
+    def recording_embed(texts, **kwargs):
+        events.append("embed")
+        return real_embed_texts(texts, **kwargs)
+
+    monkeypatch.setattr(ingest_kle, "ensure_model", fake_ensure)
+    monkeypatch.setattr(ingest_kle, "embed_texts", recording_embed)
+
+    assert ingest_kle.run_ingestion(force=True, log=logs.append) == 0
+
+    assert events[0] == "ensure:bge-m3"
+    assert "embed" in events
+    assert any("ensure model bge-m3 (pull if missing)" in line for line in logs)
+    assert offline_pipeline.meta["status"] == db.STATUS_DONE
+
+
+def test_run_ingestion_fails_when_the_embed_model_cannot_be_pulled(offline_pipeline, monkeypatch):
+    def failing_ensure(host, model, **kwargs):
+        raise OllamaModelError(f"ollama pull {model} failed (HTTP 404): model not found")
+
+    monkeypatch.setattr(ingest_kle, "ensure_model", failing_ensure)
+    logs: list[str] = []
+
+    assert ingest_kle.run_ingestion(force=True, log=logs.append) == 1
+
+    # The existing failure handling applies: status failed, entrypoint continues,
+    # /api/health reports it. No new degradation path was invented.
+    assert offline_pipeline.meta["status"] == db.STATUS_FAILED
+    assert "OllamaModelError" in offline_pipeline.meta["error"]
+    assert any("FAILED" in line for line in logs)
 
 
 def test_run_ingestion_ignores_failing_progress_writes(offline_pipeline_with_broken_meta):

@@ -2,7 +2,10 @@
 
 Implements ADR-0002 (runtime ingestion on first startup), ADR-0005 (one chunk
 per Emne with its ancestor path) and ADR-0008 (local bge-m3 embeddings, 1024
-dims, batched through Ollama's ``POST /api/embed``).
+dims, batched through Ollama's ``POST /api/embed``). Ollama never auto-pulls a
+model, so the embed step first calls :func:`ollama_admin.ensure_model` — on a
+fresh clone the model store is empty and every ``/api/embed`` would otherwise
+answer HTTP 404.
 
 Run it once at container startup (see ``backend/entrypoint.sh``) or by hand:
 
@@ -43,6 +46,7 @@ if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
 import db  # noqa: E402  (path set up above)
+from ollama_admin import ensure_model  # noqa: E402  (path set up above)
 
 DEFAULT_EMNEPLAN_URL = "https://api.kle-online.dk/resources/kle/emneplan"
 DEFAULT_HANDLINGSFACETTER_URL = "https://api.kle-online.dk/resources/kle/handlingsfacetter"
@@ -668,6 +672,13 @@ def run_ingestion(*, force: bool = False, refresh: bool = False, log=print) -> i
         # The embed loop is the slow part (~20 s per batch on CPU), so it is the
         # phase whose progress the gate can actually watch advance.
         write_progress(conn, phase=PHASE_EMBED, progress=0, total=len(chunks), log=log)
+        # Ollama never auto-pulls: on a fresh clone the model store is empty and
+        # the first /api/embed would 404. The embed phase starts here so the
+        # startup gate shows what the (multi-minute) download is for; a pull
+        # failure lands in the normal failure path below (status 'failed', the
+        # entrypoint still starts the API, /api/health reports it).
+        log(f"[ingest] ensure model {embed_model} (pull if missing)")
+        ensure_model(ollama_host, embed_model, log=log)
         log(f"[ingest] embed: {len(chunks)} texts via {embed_model} at {ollama_host}")
         embeddings = embed_texts(
             [chunk.embedded_text for chunk in chunks],

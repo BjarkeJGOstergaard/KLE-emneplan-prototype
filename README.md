@@ -14,23 +14,32 @@ defaults to `off`, which is fully local and key-free (ADR-0007).
 docker compose up
 ```
 
-That is the whole setup: **no `.env`, no API key, no manual ingestion step.** The stack is
-frontend on <http://localhost:8080>, API + interactive docs on <http://localhost:8000> (`/docs`,
-status at `/api/health`), Ollama on :11434; Postgres stays internal (ADR-0001).
+That is the whole setup: **no `.env`, no API key, no manual ingestion step, no manual model
+pull.** The stack is frontend on <http://localhost:8080>, API + interactive docs on
+<http://localhost:8000> (`/docs`, status at `/api/health`), Ollama on :11434; Postgres stays
+internal (ADR-0001).
 
 First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
 embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
 until ingestion is done, and the app itself shows a live determinate progress bar in the startup
 gate ("Beregner vektor N af 2.401…", ticket 0011; phases without a count show an animated
 indeterminate bar). `GET /api/health` carries the same `phase`/`progress`/`total` fields while a
-run is pending/running. Image and model downloads add a few more minutes on a cold machine.
-Subsequent starts skip ingestion and reuse the `db-data` volume. With `LLM_PROVIDER=ollama`, the
-chat model (`gemma3:4b`, ~3 GB) is pulled on first use.
+run is pending/running.
 
-**If the very first ingestion ends `failed`** (usually a slow one-off bge-m3 download hitting the
-600 s per-request timeout): run `docker compose restart backend`. The entrypoint re-runs the
-ingestion, the KLE XML is already disk-cached, so nothing re-hits the public API — check
-`/api/health` until `ingestion` is `done`.
+The **models are downloaded automatically** on the first `docker compose up` — nothing to pull by
+hand. The backend checks Ollama's model list before it uses a model (one cheap `GET /api/tags`)
+and pulls what is missing: `bge-m3` (~1.2 GB) whenever the ingestion has to embed — i.e. always
+on a fresh clone — with progress lines like `[ollama] pull bge-m3: 50%` in the backend log, plus
+the chat model `gemma3:4b` (~3 GB) at startup when `LLM_PROVIDER=ollama`. The download runs inside
+the first startup, so it takes longer than a warm start — that is expected and needs no
+interaction; subsequent starts reuse both the `db-data` volume and the `./.ollama-data` model
+store and go straight to the API.
+
+**If the very first ingestion ends `failed`** (a slow or interrupted model download, a network
+hiccup, or a machine too slow for the embed step): run `docker compose restart backend`. The
+entrypoint re-runs the ingestion and re-uses whatever was already downloaded, the KLE XML is
+already disk-cached, so nothing re-hits the public API — check `/api/health` until `ingestion` is
+`done`.
 
 ### Environment variables
 
@@ -44,8 +53,8 @@ there only, never in code).
 | `OPENAI_API_KEY` | *(empty)* | **Only** when `LLM_PROVIDER=openai`. Never used for embedding — embeddings are always local. |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Optional, `openai` mode with any OpenAI-compatible endpoint. |
 | `OPENAI_CHAT_MODEL` | `gpt-4o-mini` | Optional, `openai` mode. |
-| `OLLAMA_CHAT_MODEL` | `gemma3:4b` | Optional, `ollama` mode. |
-| `EMBED_MODEL` | `bge-m3` | Optional, but changing it requires re-ingestion (delete the `db-data` volume and restart). Fixed at 1024 dimensions. |
+| `OLLAMA_CHAT_MODEL` | `gemma3:4b` | Optional, `ollama` mode. Pulled automatically at startup when missing. |
+| `EMBED_MODEL` | `bge-m3` | Optional, but changing it requires re-ingestion (delete the `db-data` volume and restart). Fixed at 1024 dimensions; pulled automatically when missing. |
 
 `DATABASE_URL` and `OLLAMA_HOST` are set by `docker-compose.yml` to the internal service
 addresses — do not set them in `.env`.
@@ -95,13 +104,14 @@ architecture decision records during development.
 ## Tests
 
 ```bash
-cd backend && python -m pytest -q     # ~160 tests, offline, well under 5 s
+cd backend && python -m pytest -q     # 195 tests, offline, well under 5 s
 ```
 
 The suite needs no Postgres, no Ollama and no API key:
 
 - **pure functions** — parsers, chunk builder, distance aggregation, RRF fusion, filter SQL,
-  the browse-tree fold, LLM JSON parsing/validation;
+  the browse-tree fold, LLM JSON parsing/validation, and the Ollama model-install gate
+  (tags check, NDJSON pull progress, pull failures) against a fake HTTP client;
 - **API-level tests** — the whole HTTP surface through `TestClient` with a fake 1024-dim embedder
   and an in-memory store standing in for the SQL layer, in AI-off mode (ticket 0001, option b).
 
@@ -133,10 +143,11 @@ Recorded honestly rather than tuned away — the eval exists to measure the pipe
   realistic testdata: it measures how the semantic path holds up when the keyword path degrades.
 - **Live `openai` mode was never exercised end-to-end** — no key on this machine. The provider
   code path is tested with a fake HTTP client only.
-- **First startup is heavy and network-bound**: ~1.2 GB bge-m3 plus the chat model are pulled on a
-  cold machine inside the first ingestion run, which is bounded by a 600 s per-request timeout; a
-  very slow download can mark the run `failed` (recovery: `docker compose restart backend`), and
-  the CPU embedding of 2,401 emner takes ~30 min.
+- **First startup is heavy and network-bound**: ~1.2 GB bge-m3 (plus ~3 GB `gemma3:4b` in
+  `ollama` mode) is pulled automatically before the embedding starts; the pull has a 3600 s read
+  timeout, and one that still fails marks the ingestion `failed` (recovery: `docker compose
+  restart backend`), while a failed chat-model pull only degrades the LLM calls. The CPU
+  embedding of 2,401 emner takes ~30 min.
 - **No live benchmark of bge-m3 against a cloud embedding model** (the rejected
   `text-embedding-3-small`, ADR-0004/0008), and the eval corpus is three documents.
 
@@ -165,8 +176,10 @@ backend/         FastAPI app
   retrieval.py   shared hybrid retrieval (vector + keyword + RRF), all read paths
   llm.py         optional chat step: ollama / openai, strict JSON contract (ticket 0005)
   db.py          schema + connection helpers (one row per emne)
-  entrypoint.sh  first-startup ingestion gate
+  ollama_admin.py  ensure an Ollama model is installed (tags check + NDJSON pull)
+  entrypoint.sh  first-startup ingestion gate, then the chat-model gate
   scripts/ingest_kle.py
+  scripts/ensure_chat_model.py   non-fatal chat-model pull (ollama mode only)
   scripts/eval_documents.py   regression eval against the test documents
   tests/         offline unit + API tests (fake embedder, in-memory store)
 ```
