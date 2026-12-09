@@ -64,7 +64,8 @@ Refresh the KLE data: delete the `db-data` volume and restart, or call `POST /ap
 ## Approach & key choices
 
 RAG over the official KLE emneplan, with the retrieval result treated as the product and the LLM
-as an optional annotator. The decisions below are recorded in full in `docs/adr/` (0001–0009).
+as an optional annotator. The decision references (ADR-000n) below were recorded in the project's
+architecture decision records during development.
 
 - **One chunk per Emne, with its ancestor path** (ADR-0005). Each chunk carries `kle_nummer`, the
   hierarchy names, vejledning, `handlingsfacetter`, `stikord` and the `udgaar` flag, so a vector
@@ -105,7 +106,9 @@ The suite needs no Postgres, no Ollama and no API key:
   and an in-memory store standing in for the SQL layer, in AI-off mode (ticket 0001, option b).
 
 Regression eval against the real test documents (needs a running backend on :8000; expectations
-live in the filenames):
+live in the filenames). The test-document corpus is not part of the public repo — drop your own
+files into `documents/KLE documents/` with " - Forventet KLE xx.xx.xx" in each filename
+and the script will evaluate them the same way:
 
 ```bash
 python backend/scripts/eval_documents.py
@@ -166,9 +169,7 @@ backend/         FastAPI app
   scripts/ingest_kle.py
   scripts/eval_documents.py   regression eval against the test documents
   tests/         offline unit + API tests (fake embedder, in-memory store)
-documents/       case text, recorded reference findings and the test-document corpus (read-only)
-docs/adr/        architecture decision records (0001–0009)
-docs/tickets/    deferred decisions that must not be forgotten
 ```
 
-Architecture decisions live in `docs/adr/` (ADR-0001…0009); domain vocabulary in `GLOSSARY.md`.
+Architecture decisions were recorded as ADRs (0001–0009) during development; the
+begrundelse-guaranteed suggestion flow is described in the sections above.
