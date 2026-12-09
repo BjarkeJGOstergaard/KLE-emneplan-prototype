@@ -19,6 +19,11 @@ pull.** The stack is frontend on <http://localhost:8080>, API + interactive docs
 <http://localhost:8000> (`/docs`, status at `/api/health`), Ollama on :11434; Postgres stays
 internal (ADR-0001).
 
+> **Already built the images once on this machine?** `docker compose up` reuses the
+> existing images and does **not** pick up code changes — after `git pull`, start with
+> `docker compose up --build` to rebuild. On a machine that has never run the project,
+> plain `docker compose up` builds everything automatically.
+
 First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
 embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
 until ingestion is done, and the app itself shows a live determinate progress bar in the startup
