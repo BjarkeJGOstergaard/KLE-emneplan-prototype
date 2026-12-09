@@ -2,9 +2,9 @@
 
 No network and no Ollama: the helper is exercised through a fake httpx client
 that answers ``GET /api/tags`` and streams ``POST /api/pull`` NDJSON progress,
-which is the same seam style as ``tests/test_llm.py``. The chat-model wrapper is
-tested against the imported seam (:func:`ensure_chat_model.ensure_model`) so the
-env/provider branching is checked without a pull.
+which is the same seam style as ``tests/test_llm.py``. The model-ensurer
+wrappers are tested against the imported seam (:func:`ensure_models.ensure_model`)
+so the env/provider branching is checked without a pull.
 """
 
 from __future__ import annotations
@@ -264,12 +264,36 @@ def test_ensure_model_rejects_an_empty_model_name():
 
 
 # ---------------------------------------------------------------------------
-# Entrypoint wrapper: scripts/ensure_chat_model.py
+# Health-check seam: is_installed (tags check, no pull)
+# ---------------------------------------------------------------------------
+
+
+def test_is_installed_is_true_when_the_model_is_listed():
+    client = RecordingClient(tags={"models": [{"name": "bge-m3:latest"}]})
+    assert ollama_admin.is_installed(HOST, "bge-m3", client=client) is True
+    assert client.pulls() == []
+
+
+def test_is_installed_is_false_when_the_model_is_missing():
+    client = RecordingClient(tags={"models": [{"name": "llama3:8b"}]})
+    assert ollama_admin.is_installed(HOST, "bge-m3", client=client) is False
+    assert client.pulls() == []
+
+
+def test_is_installed_raises_when_ollama_is_unreachable():
+    client = RecordingClient(tags_error=ConnectionError("connection refused"))
+    with pytest.raises(OllamaModelError, match="could not list Ollama models"):
+        ollama_admin.is_installed(HOST, "bge-m3", client=client)
+    assert client.pulls() == []
+
+
+# ---------------------------------------------------------------------------
+# Entrypoint wrapper: scripts/ensure_models.py
 # ---------------------------------------------------------------------------
 
 
 def test_chat_model_gate_is_silent_for_non_ollama_providers(monkeypatch):
-    from scripts import ensure_chat_model as gate
+    from scripts import ensure_models as gate
 
     def unexpected(*args, **kwargs):  # pragma: no cover - must not be called
         raise AssertionError("no pull may be attempted outside ollama mode")
@@ -284,7 +308,7 @@ def test_chat_model_gate_is_silent_for_non_ollama_providers(monkeypatch):
 
 
 def test_chat_model_gate_pulls_for_the_ollama_provider(monkeypatch):
-    from scripts import ensure_chat_model as gate
+    from scripts import ensure_models as gate
 
     calls: list[tuple[str, str]] = []
 
@@ -310,7 +334,7 @@ def test_chat_model_gate_pulls_for_the_ollama_provider(monkeypatch):
 
 
 def test_chat_model_gate_uses_the_code_defaults_without_env(monkeypatch):
-    from scripts import ensure_chat_model as gate
+    from scripts import ensure_models as gate
 
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -322,7 +346,7 @@ def test_chat_model_gate_uses_the_code_defaults_without_env(monkeypatch):
 
 
 def test_chat_model_gate_reports_a_failed_pull_without_raising(monkeypatch):
-    from scripts import ensure_chat_model as gate
+    from scripts import ensure_models as gate
 
     def failing_ensure(host, model, **kwargs):
         raise OllamaModelError("ollama pull gemma3:4b failed (HTTP 404): not found")
@@ -334,3 +358,72 @@ def test_chat_model_gate_reports_a_failed_pull_without_raising(monkeypatch):
 
     assert code == 1  # the entrypoint echoes the degradation note, uvicorn still starts
     assert any("chat model gemma3:4b unavailable" in line for line in logs)
+
+
+def test_embed_model_gate_ensures_the_embed_model_in_every_mode(monkeypatch):
+    from scripts import ensure_models as gate
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        gate, "ensure_model", lambda host, model, **kwargs: calls.append((host, model)) or False
+    )
+
+    for provider in ("off", "openai", "ollama", ""):
+        assert gate.ensure_embed_model(environ={"LLM_PROVIDER": provider}, log=lambda *_: None) == 0
+
+    # The embedding model is needed in every mode, so exactly one call per mode.
+    assert calls == [("http://localhost:11434", "bge-m3")] * 4
+
+
+def test_embed_model_gate_uses_the_code_default_and_env_override(monkeypatch):
+    from scripts import ensure_models as gate
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        gate, "ensure_model", lambda host, model, **kwargs: calls.append((host, model)) or False
+    )
+
+    assert gate.ensure_embed_model(environ={}, log=lambda *_: None) == 0
+    assert gate.ensure_embed_model(environ={"EMBED_MODEL": "custom-embed"}, log=lambda *_: None) == 0
+
+    assert calls == [
+        ("http://localhost:11434", "bge-m3"),
+        ("http://localhost:11434", "custom-embed"),
+    ]
+
+
+def test_ensure_models_ensures_embed_in_every_mode_and_chat_only_in_ollama(monkeypatch):
+    from scripts import ensure_models as gate
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        gate, "ensure_model", lambda host, model, **kwargs: calls.append((host, model)) or False
+    )
+
+    for provider in ("off", "openai", "ollama"):
+        assert gate.ensure_models(environ={"LLM_PROVIDER": provider}, log=lambda *_: None) == 0
+
+    # Embed model once per mode; the chat model only in ollama mode.
+    assert calls == [
+        ("http://localhost:11434", "bge-m3"),
+        ("http://localhost:11434", "bge-m3"),
+        ("http://localhost:11434", "bge-m3"),
+        ("http://localhost:11434", "gemma3:4b"),
+    ]
+
+
+def test_ensure_models_reports_a_failed_embed_pull_without_raising(monkeypatch):
+    from scripts import ensure_models as gate
+
+    def failing_embed(host, model, **kwargs):
+        if model != "gemma3:4b":
+            raise OllamaModelError("ollama pull bge-m3 failed (HTTP 404): not found")
+        return False
+
+    monkeypatch.setattr(gate, "ensure_model", failing_embed)
+    logs: list[str] = []
+
+    code = gate.ensure_models(environ={"LLM_PROVIDER": "ollama"}, log=logs.append)
+
+    assert code == 1  # the entrypoint echoes the degradation note, uvicorn still starts
+    assert any("embed model bge-m3 unavailable" in line for line in logs)

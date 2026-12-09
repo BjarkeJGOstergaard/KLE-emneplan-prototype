@@ -75,6 +75,7 @@ def test_health_reports_gate_payload(client):
     assert payload["udgivelsesdato"] == "2026-11-01"
     assert payload["llm_provider"] == "off"
     assert payload["embed_model"]
+    assert payload["embed_model_status"] == "ok"
     assert payload["chat_model"] == ""  # no chat model in off mode
     assert payload["reindex_running"] is False
 
@@ -106,6 +107,25 @@ def test_health_reports_chat_model_in_ollama_mode(client, monkeypatch):
     payload = client.get("/api/health").json()
     assert payload["llm_provider"] == "ollama"
     assert payload["chat_model"] == "gemma3:4b"
+
+
+def test_health_degrades_when_embed_model_is_missing(client, monkeypatch):
+    monkeypatch.setattr(
+        main_module, "embed_model_available", lambda **kwargs: (False, "embed_model_missing")
+    )
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "degraded"
+    assert payload["embed_model_status"] == "embed_model_missing"
+    assert payload["ingestion"] == "done"  # the database gate is still healthy
+
+
+def test_health_degrades_when_ollama_is_unreachable(client, monkeypatch):
+    monkeypatch.setattr(
+        main_module, "embed_model_available", lambda **kwargs: (False, "embed_model_unreachable")
+    )
+    payload = client.get("/api/health").json()
+    assert payload["status"] == "degraded"
+    assert payload["embed_model_status"] == "embed_model_unreachable"
 
 
 def test_health_has_no_progress_fields_when_done(client):

@@ -49,14 +49,15 @@ gate ("Beregner vektor N af 2.401…", ticket 0011; phases without a count show 
 indeterminate bar). `GET /api/health` carries the same `phase`/`progress`/`total` fields while a
 run is pending/running.
 
-The **models are downloaded automatically** on the first `docker compose up` — nothing to pull by
-hand. The backend checks Ollama's model list before it uses a model (one cheap `GET /api/tags`)
-and pulls what is missing: `bge-m3` (~1.2 GB) whenever the ingestion has to embed — i.e. always
-on a fresh clone — with progress lines like `[ollama] pull bge-m3: 50%` in the backend log, plus
-the chat model `gemma3:4b` (~3 GB) at startup in the shipped default `ollama` mode. The download runs inside
-the first startup, so it takes longer than a warm start — that is expected and needs no
-interaction; subsequent starts reuse both the `db-data` volume and the `./.ollama-data` model
-store and go straight to the API.
+The **models are downloaded automatically** — nothing to pull by hand. The backend checks
+Ollama's model list before it uses a model (one cheap `GET /api/tags`) and pulls what is missing:
+`bge-m3` (~1.2 GB) is ensured at **every startup** (queries embed in every AI mode, and the
+`db-data` volume can outlive the model store — see Known limitations) and again whenever the
+ingestion has to embed, with progress lines like `[ollama] pull bge-m3: 50%` in the backend log,
+plus the chat model `gemma3:4b` (~3 GB) at startup in the shipped default `ollama` mode. The first
+download runs inside startup, so it takes longer than a warm start — that is expected and needs no
+interaction; warm starts reuse the `db-data` volume and the `./.ollama-data` model store and only
+re-pull when a model is actually missing.
 
 **If the very first ingestion ends `failed`** (a slow or interrupted model download, a network
 hiccup, or a machine too slow for the embed step): run `docker compose restart backend`. The
@@ -185,6 +186,13 @@ Recorded honestly rather than tuned away — the eval exists to measure the pipe
   timeout, and one that still fails marks the ingestion `failed` (recovery: `docker compose
   restart backend`), while a failed chat-model pull only degrades the LLM calls. The CPU
   embedding of 2,401 emner takes ~30 min.
+- **Two model/data stores with different lifetimes.** Ingestion results live in the `db-data`
+  Docker volume (keyed to the compose project/folder) and survive deleting + re-cloning the
+  project, while the Ollama model store is the `./.ollama-data` bind mount *inside* the folder,
+  so a fresh `git clone` on a machine that ran the project before boots with a "done" database
+  and an empty model store. The backend now re-pulls the embedding model automatically at every
+  startup (it is ensured in every mode), and `/api/health` reports `degraded` with an
+  `embed_model_status` reason instead of silently 503ing `suggest`/`search` when a pull fails.
 - **No live benchmark of bge-m3 against a cloud embedding model** (the rejected
   `text-embedding-3-small`, ADR-0004/0008), and the eval corpus is three documents.
 
@@ -216,7 +224,7 @@ backend/         FastAPI app
   ollama_admin.py  ensure an Ollama model is installed (tags check + NDJSON pull)
   entrypoint.sh  first-startup ingestion gate, then the chat-model gate
   scripts/ingest_kle.py
-  scripts/ensure_chat_model.py   non-fatal chat-model pull (ollama mode only)
+  scripts/ensure_models.py   non-fatal model pulls (embed always + chat in ollama mode)
   scripts/eval_documents.py   regression eval against the test documents
   tests/         offline unit + API tests (fake embedder, in-memory store)
 ```

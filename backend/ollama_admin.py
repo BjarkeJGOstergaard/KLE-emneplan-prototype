@@ -22,7 +22,8 @@ stream or with a non-200 response status. :func:`ensure_model` hides both.
 
 Both call sites use this module rather than re-implementing the check:
 :func:`scripts.ingest_kle.run_ingestion` (embedding model, fatal for ingestion)
-and ``scripts/ensure_chat_model.py`` (chat model, non-fatal for the entrypoint).
+and ``scripts/ensure_models.py`` (embed + chat models, non-fatal for the
+entrypoint).
 """
 
 from __future__ import annotations
@@ -84,6 +85,18 @@ def installed_models(host: str, *, client=None, log=print) -> list[str]:
             if name:
                 names.append(str(name))
     return names
+
+
+def is_installed(host: str, model: str, *, client=None, log=print) -> bool:
+    """Return True when ``model`` is already in Ollama's tag list, without a pull.
+
+    The health-check seam: one ``GET /api/tags`` plus a name comparison, so a
+    status endpoint never triggers :func:`ensure_model`'s multi-GB download.
+    Raises :class:`OllamaModelError` when the tag list cannot be read (Ollama
+    down), so callers can distinguish "missing" from "unreachable".
+    """
+    installed = {_normalise(name) for name in installed_models(host, client=client, log=log)}
+    return _normalise(model) in installed
 
 
 def _error_text(response) -> str:

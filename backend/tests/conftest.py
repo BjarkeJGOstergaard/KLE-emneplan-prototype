@@ -267,7 +267,13 @@ def env_off(monkeypatch) -> None:
 
 
 @pytest.fixture
-def client(fake_retrieval, fake_db, env_off):
+def embed_model_ok(monkeypatch) -> None:
+    """Stub the health embed-model check: Ollama has the model (offline tests)."""
+    monkeypatch.setattr(main_module, "embed_model_available", lambda **kwargs: (True, ""))
+
+
+@pytest.fixture
+def client(fake_retrieval, fake_db, env_off, embed_model_ok):
     """FastAPI TestClient wired to the fakes — no Postgres, no Ollama, no key."""
     from fastapi.testclient import TestClient
 

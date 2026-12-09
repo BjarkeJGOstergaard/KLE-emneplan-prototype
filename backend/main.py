@@ -35,6 +35,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 
 import db
 import llm
+import ollama_admin
 import retrieval
 from scripts import ingest_kle
 
@@ -96,6 +97,24 @@ def _as_int(value: str | None) -> int:
         return 0
 
 
+def embed_model_available(*, environ=None) -> tuple[bool, str]:
+    """Return ``(ok, reason)`` — whether Ollama has ``EMBED_MODEL``, without a pull.
+
+    Health-check only: one ``GET /api/tags`` plus a name match (never an embed),
+    so a status endpoint cannot trigger a multi-GB download. ``reason`` is ""
+    when ok, ``"embed_model_missing"`` when Ollama answers but lacks the model,
+    or ``"embed_model_unreachable"`` when the tags call fails.
+    """
+    env = os.environ if environ is None else environ
+    host = llm.ollama_host(env)
+    model = env.get("EMBED_MODEL") or "bge-m3"
+    try:
+        present = ollama_admin.is_installed(host, model)
+    except ollama_admin.OllamaModelError:
+        return False, "embed_model_unreachable"
+    return present, ("" if present else "embed_model_missing")
+
+
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
@@ -112,6 +131,12 @@ def health() -> dict:
 
     Env is read per request so a restarted container (or a test) sees the
     current LLM_PROVIDER without re-importing the module.
+
+    The embedding model is checked against Ollama's tag list too (a cheap
+    ``GET /api/tags``, no pull and no real embed): queries embed in every mode,
+    so a missing or unreachable model degrades the payload with an
+    ``embed_model_status`` reason instead of letting the gate claim ``ok`` while
+    ``suggest``/``search`` 503.
 
     While ingestion is pending/running the payload also carries ``phase``,
     ``progress`` and ``total`` (ticket 0011) so the gate can draw a determinate
@@ -165,6 +190,11 @@ def health() -> dict:
     if ingestion == db.STATUS_FAILED:
         payload["status"] = "degraded"
         payload["error"] = meta.get("error", "")
+
+    embed_ok, embed_reason = embed_model_available()
+    payload["embed_model_status"] = "ok" if embed_ok else embed_reason
+    if not embed_ok:
+        payload["status"] = "degraded"
 
     return payload
 
