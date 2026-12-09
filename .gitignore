@@ -14,3 +14,9 @@ backend/.cache/
 # Local agent tooling / host-specific scratch — never published.
 .pi/
 file-permissions.yaml
+
+# Local working material — kept on disk, never published.
+/AGENTS.md
+/GLOSSARY.md
+/docs/
+/documents/
