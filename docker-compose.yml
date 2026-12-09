@@ -6,9 +6,13 @@
 # bge-m3 embeddings), so a fresh clone is one `docker compose up` away. `.env` is
 # only needed to opt into another AI mode (`cp .env.example .env`).
 #
+# No pinned project name: Docker derives the project-scoped resources — containers, network,
+# the `db-data` volume and the build images — from the folder name, so every clone/checkout on
+# this machine is fully isolated (own data, own images). Commands are unchanged: `docker compose ...`
+# from the project folder, service names `db`/`backend`/`frontend`/`ollama` as below (ADR-0001 stands).
+#
 # Data lifecycle (ADR-0002): KLE data is fetched from api.kle-online.dk once on first
-# startup and cached in the `db-data` volume. Refresh = delete the volume + restart.
-name: kle
+# startup and cached in the `db-data` volume. Refresh = `docker compose down -v` + up again.
 
 services:
   # PostgreSQL 16 + pgvector. One chunk per Emne (ADR-0005), 1024-dim vectors (ADR-0008).

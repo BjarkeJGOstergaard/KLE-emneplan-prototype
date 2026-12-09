@@ -24,6 +24,10 @@ internal (ADR-0001).
 > `docker compose up --build` to rebuild. On a machine that has never run the project,
 > plain `docker compose up` builds everything automatically.
 
+Each clone/checkout on the same machine is a fully separate stack: Docker derives the volume,
+network and images from the folder name, so a second copy never reuses the first one's data or
+images.
+
 First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
 embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
 until ingestion is done, and the app itself shows a live determinate progress bar in the startup
@@ -59,7 +63,7 @@ there only, never in code).
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Optional, `openai` mode with any OpenAI-compatible endpoint. |
 | `OPENAI_CHAT_MODEL` | `gpt-4o-mini` | Optional, `openai` mode. |
 | `OLLAMA_CHAT_MODEL` | `gemma3:4b` | Optional, `ollama` mode. Pulled automatically at startup when missing. |
-| `EMBED_MODEL` | `bge-m3` | Optional, but changing it requires re-ingestion (delete the `db-data` volume and restart). Fixed at 1024 dimensions; pulled automatically when missing. |
+| `EMBED_MODEL` | `bge-m3` | Optional, but changing it requires re-ingestion (`docker compose down -v`, then `docker compose up`). Fixed at 1024 dimensions; pulled automatically when missing. |
 
 `DATABASE_URL` and `OLLAMA_HOST` are set by `docker-compose.yml` to the internal service
 addresses — do not set them in `.env`.
@@ -73,7 +77,8 @@ addresses — do not set them in `.env`.
 | `GET /api/search?q=` | deterministic hybrid search, never calls an LLM |
 | `POST /api/reindex` | background re-ingestion; progress via `/api/health` |
 
-Refresh the KLE data: delete the `db-data` volume and restart, or call `POST /api/reindex`.
+Refresh the KLE data: `docker compose down -v` (drops the `db-data` volume), then `docker compose
+up` — or just call `POST /api/reindex`.
 
 ## Approach & key choices
 
