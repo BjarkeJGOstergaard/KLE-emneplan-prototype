@@ -1,0 +1,18 @@
+# Optional GPU acceleration — overlay this file on a host with an NVIDIA GPU and
+# working WSL2 passthrough (verify the host sees it with `nvidia-smi -L`):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+#
+# Compose has no "GPU if present, else CPU" option: a device reservation is mandatory
+# and fails container creation on hosts without the nvidia runtime (maintainer ruling
+# docker/compose#12514). Keeping the GPU reservation in this opt-in overlay preserves
+# the one-command cold start on any machine — plain `docker compose up` stays CPU-only.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

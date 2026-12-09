@@ -28,6 +28,13 @@ Each clone/checkout on the same machine is a fully separate stack: Docker derive
 network and images from the folder name, so a second copy never reuses the first one's data or
 images.
 
+**GPU (optional):** on a host with an NVIDIA GPU and working WSL2 passthrough, start with
+`docker compose -f docker-compose.yml -f docker-compose.gpu.yml up` and Ollama runs on the GPU
+— first-run bge-m3 embedding takes minutes instead of ~30 min, and the chat model answers faster
+too. Plain `docker compose up` is always CPU-only: a Compose GPU reservation is mandatory and
+would break hosts without an NVIDIA GPU, so it lives in the opt-in overlay file. Verify in the
+ollama logs: `inference compute id=cuda` (GPU) vs `id=cpu`.
+
 First startup runs ingestion (fetch → parse → embed → store): the emneplan fetch is ~8 MB, and
 embedding all 2,401 emner with local bge-m3 takes **~30 min on CPU** — the API container blocks
 until ingestion is done, and the app itself shows a live determinate progress bar in the startup
