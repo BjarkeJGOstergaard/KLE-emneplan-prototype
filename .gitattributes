@@ -1,0 +1,4 @@
+# Container-executed files must keep LF endings on every platform —
+# CRLF breaks the shell shebang inside the Linux container.
+*.sh text eol=lf
+entrypoint.sh text eol=lf
